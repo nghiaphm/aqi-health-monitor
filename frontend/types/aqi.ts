@@ -49,3 +49,24 @@ export interface CurrentAQIResponse {
   reading: CurrentReadingInfo;
   advice: AdviceInfo;
 }
+
+export type HistoryRange = "7d" | "30d";
+
+export interface HistoryPoint {
+  bucket_start: string;
+  avg_aqi: number;
+  min_aqi: number;
+  max_aqi: number;
+  level: AQILevel;
+  sample_count: number;
+}
+
+export interface HistoryAQIResponse {
+  location: CurrentLocationInfo;
+  station: NearestStationInfo;
+  range: HistoryRange;
+  bucket_interval: string;
+  from: string;
+  to: string;
+  points: HistoryPoint[];
+}

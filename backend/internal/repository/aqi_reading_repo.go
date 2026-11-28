@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"time"
 
 	"github.com/jmoiron/sqlx"
 
@@ -69,4 +70,40 @@ func (r *AQIReadingRepo) GetLatest(ctx context.Context, stationID string) (*mode
 		return nil, err
 	}
 	return &rd, nil
+}
+
+// HistoryBucketRow là 1 điểm gộp theo khoảng thời gian từ TimescaleDB time_bucket.
+type HistoryBucketRow struct {
+	BucketStart time.Time `db:"bucket_start"`
+	AvgAQI      int       `db:"avg_aqi"`
+	MinAQI      int       `db:"min_aqi"`
+	MaxAQI      int       `db:"max_aqi"`
+	SampleCount int       `db:"sample_count"`
+}
+
+// GetHistoryBuckets tổng hợp aqi_readings theo time_bucket trong khoảng [from, to].
+// Chỉ trả về các bucket có ít nhất 1 reading, sắp xếp tăng dần theo thời gian.
+func (r *AQIReadingRepo) GetHistoryBuckets(
+	ctx context.Context,
+	stationID, bucketInterval string,
+	from, to time.Time,
+) ([]HistoryBucketRow, error) {
+	var rows []HistoryBucketRow
+	query := `
+		SELECT
+			time_bucket($2::interval, time) AS bucket_start,
+			ROUND(AVG(aqi))::int AS avg_aqi,
+			MIN(aqi)::int AS min_aqi,
+			MAX(aqi)::int AS max_aqi,
+			COUNT(*)::int AS sample_count
+		FROM aqi_readings
+		WHERE station_id = $1
+		  AND time >= $3
+		  AND time <= $4
+		GROUP BY 1
+		ORDER BY 1 ASC`
+	if err := r.db.SelectContext(ctx, &rows, query, stationID, bucketInterval, from.UTC(), to.UTC()); err != nil {
+		return nil, err
+	}
+	return rows, nil
 }

@@ -30,7 +30,7 @@ func Load() Config {
 		RedisAddr:         redisAddr,
 		WAQIToken:         env("WAQI_API_TOKEN", ""),
 		WAQIBaseURL:       env("WAQI_BASE_URL", "https://api.waqi.info"),
-		CORSAllowedOrigin: env("CORS_ALLOWED_ORIGIN", "http://localhost:3000"),
+		CORSAllowedOrigin: env("CORS_ALLOWED_ORIGIN", "http://localhost:3000,http://127.0.0.1:3000"),
 	}
 }
 

@@ -1,6 +1,6 @@
 # API Contract — AQI Health Monitor
 
-> **Trạng thái**: Bước 6 (4 endpoint Vertical Slice ✅ Xong) → đang mở rộng theo từng Feature Group ở Bước 8 (`S08-FG-01`: `POST/DELETE /api/v1/push-subscriptions` ✅ Chốt).
+> **Trạng thái**: Bước 6 (4 endpoint Vertical Slice ✅ Xong) → mở rộng theo từng Feature Group ở Bước 8 (`S08-FG-01`: `POST/DELETE /api/v1/push-subscriptions` ✅ Chốt; `S08-FG-03`: `GET /api/v1/aqi/history` ✅ Chốt).
 >
 > - Tên file vật lý: `docs/09-API_CONTRACT.md` — trong bảng `TASKS.md`/`CURRENT-TASK.md` gọi tắt là `API-CONTRACT.md`.
 > - Nguồn đối chiếu bắt buộc (không tự suy đoán field/quy tắc nghiệp vụ ngoài các file này):
@@ -35,6 +35,7 @@
    - [4.4 GET /api/v1/aqi/current](#44-get-apiv1aqicurrent)
    - [4.5 POST /api/v1/push-subscriptions](#45-post-apiv1push-subscriptions)
    - [4.6 DELETE /api/v1/push-subscriptions](#46-delete-apiv1push-subscriptions)
+   - [4.7 GET /api/v1/aqi/history](#47-get-apiv1aqihistory)
 5. [Đối chiếu với USER-FLOWS (7 flow)](#5-đối-chiếu-với-user-flows-7-flow)
 6. [Quyết định & backlog sau Bước 6](#6-quyết-định--backlog-sau-bước-6)
 
@@ -50,8 +51,9 @@
 | 4 | `GET /api/v1/aqi/current` | AQI hiện tại tại 1 vị trí đã lưu của user (màn hình Dashboard) | Flow 5 |
 | 5 | `POST /api/v1/push-subscriptions` | Đăng ký/làm mới Web Push subscription của trình duyệt cho user | Flow 4 |
 | 6 | `DELETE /api/v1/push-subscriptions` | Tắt mềm (`is_active = false`) Web Push subscription theo `endpoint` của user | Flow 4 |
+| 7 | `GET /api/v1/aqi/history` | Chuỗi lịch sử AQI gộp theo `time_bucket` (`7d` → `6 hours`, `30d` → `1 day`) cho 1 vị trí đã lưu của user (màn hình History) | Flow 6 |
 
-Ghi chú phạm vi: History (Flow 6), Alerts list (Flow 7) chưa chốt trong tài liệu này — xem mục [6](#6-quyết-định--backlog-sau-bước-6).
+Ghi chú phạm vi: Alerts list (Flow 7) được mở rộng ở `S08-FG-04` trong Bước 8 — xem mục [6](#6-quyết-định--backlog-sau-bước-6).
 
 ---
 
@@ -749,6 +751,98 @@ Ví dụ khi **không gửi** `custom_threshold_aqi` (`asthma` + `adult` + `norm
 
 ---
 
+### 4.7 GET /api/v1/aqi/history
+
+> Đã chốt qua **`S08-FG-03-CL-01`**.
+
+**Mục đích**: Lấy chuỗi lịch sử AQI theo khoảng `7d` hoặc `30d` tại trạm active gần nhất (≤ 20 km) tương ứng với 1 vị trí của user để vẽ biểu đồ xu hướng (Flow 6).
+
+**Chuỗi file tương tác**:
+
+`handler/aqi_handler.go` (`GetHistory`) → `service/aqi_service.go` (`GetHistory`, gọi `UserSyncer.FindOrCreate` → `location_repo` → `station_repo.FindNearestWithin` → `aqi_reading_repo.GetHistoryBuckets`)
+
+**Query parameters**:
+
+| Param | Kiểu | Bắt buộc | Mặc định | Quy tắc |
+| --- | --- | --- | --- | --- |
+| `range` | string (enum) | ❌ | `"7d"` | Chỉ chấp nhận `"7d"` hoặc `"30d"`; giá trị khác → `400 VALIDATION_ERROR` |
+| `location_id` | string (UUID) | ❌ | vị trí `label = "current"` của user | Nếu truyền: phải đúng UUID (`400 VALIDATION_ERROR`) và phải thuộc user hiện tại (`404 LOCATION_NOT_FOUND`). Nếu bỏ trống: lấy location `label = "current"`, không có → `404 LOCATION_NOT_FOUND` |
+
+**Quy tắc gộp bucket (TimescaleDB `time_bucket`)**:
+
+- Khoảng truy vấn: `[now - 7d, now]` với `range=7d`; `[now - 30d, now]` với `range=30d` (UTC).
+- Kích thước bucket (`bucket_interval`):
+  - `range=7d` → `'6 hours'` (`time_bucket('6 hours', time)`)
+  - `range=30d` → `'1 day'` (`time_bucket('1 day', time)`)
+- Chỉ trả các bucket thực sự có reading (sắp xếp `bucket_start ASC`), không nội suy hay chèn điểm 0 cho khoảng trống.
+- Không áp quy tắc `DATA_STALE` (> 3 giờ) vì đây là dữ liệu lịch sử nhiều ngày.
+
+**Response `200 OK` (có dữ liệu)**:
+
+```json
+{
+  "location": {
+    "id": "550e8400-e29b-41d4-a716-446655440000",
+    "label": "current",
+    "latitude": 21.0285,
+    "longitude": 105.8542,
+    "city": "Hà Nội"
+  },
+  "station": {
+    "id": "770e8400-e29b-41d4-a716-446655440022",
+    "name": "Cầu Giấy, Hà Nội",
+    "city": "Hà Nội",
+    "distance_m": 1850
+  },
+  "range": "7d",
+  "bucket_interval": "6 hours",
+  "from": "2026-11-08T13:30:00Z",
+  "to": "2026-11-15T13:30:00Z",
+  "points": [
+    {
+      "bucket_start": "2026-11-14T12:00:00Z",
+      "avg_aqi": 112,
+      "min_aqi": 98,
+      "max_aqi": 135,
+      "level": "unhealthy_sensitive",
+      "sample_count": 5
+    }
+  ]
+}
+```
+
+**Response `200 OK` (Empty state — có location và trạm hợp lệ, chưa có reading nào trong khoảng đã chọn)**:
+
+- Trả `200 OK` với cùng cấu trúc `location`, `station`, `range`, `bucket_interval`, `from`, `to` và `"points": []` (mảng rỗng, **không** `null`, **không** trả `404 NO_DATA`). FE dựa vào `points.length === 0` để hiển thị trạng thái rỗng thay vì vẽ biểu đồ trống.
+
+**Bảng field**:
+
+| Field | Kiểu | Bắt buộc | Mô tả |
+| --- | --- | --- | --- |
+| `location` | object | ✅ | Vị trí đã chọn (`id`, `label`, `latitude`, `longitude`, `city`) |
+| `station` | object | ✅ | Trạm active gần nhất trong 20 km (`id`, `name`, `city`, `distance_m`) |
+| `range` | enum | ✅ | `"7d"` \| `"30d"` |
+| `bucket_interval` | string | ✅ | `"6 hours"` (với `7d`) \| `"1 day"` (với `30d`) |
+| `from` / `to` | string (ISO UTC) | ✅ | Mốc bắt đầu và kết thúc cửa sổ truy vấn |
+| `points` | array[object] | ✅ | Danh sách bucket theo `bucket_start ASC` (mảng `[]` nếu chưa có dữ liệu) |
+| `points[].bucket_start` | string (ISO UTC) | ✅ | Mốc bắt đầu bucket do TimescaleDB `time_bucket` trả |
+| `points[].avg_aqi` | integer | ✅ | Trung bình làm tròn `ROUND(AVG(aqi))::int` |
+| `points[].min_aqi` | integer | ✅ | Giá trị nhỏ nhất trong bucket |
+| `points[].max_aqi` | integer | ✅ | Giá trị lớn nhất trong bucket |
+| `points[].level` | enum | ✅ | Phân cấp theo [2.8](#28-aqi-level-code) dựa trên `avg_aqi` |
+| `points[].sample_count` | integer | ✅ | Số reading gốc trong bucket |
+
+**Lỗi**:
+
+| HTTP | Code | Ví dụ điều kiện |
+| --- | --- | --- |
+| 400 | `VALIDATION_ERROR` | `range` khác `7d`/`30d` hoặc `location_id` sai định dạng UUID |
+| 401 | `UNAUTHORIZED` | Token thiếu hoặc không hợp lệ |
+| 404 | `LOCATION_NOT_FOUND` | `location_id` không tồn tại / không thuộc user; hoặc user chưa có vị trí `current` khi bỏ trống `location_id` |
+| 404 | `NO_STATION_COVERAGE` | Không có trạm active nào trong bán kính 20 km quanh location |
+
+---
+
 ## 5. Đối chiếu với USER-FLOWS (7 flow)
 
 Đảm bảo **mọi nhánh rẽ trong USER-FLOWS đều có response field / error code tương ứng** để FE xử lý. Cột "Field/Code FE dùng" ghi đúng dữ liệu FE cần đọc để rẽ nhánh.
@@ -776,10 +870,12 @@ Ví dụ khi **không gửi** `custom_threshold_aqi` (`asthma` + `adult` + `norm
 | | Reading quá cũ (> 3 giờ) | `GET /aqi/current` | `422 DATA_STALE` | FE trạng thái "chưa có dữ liệu mới" |
 | | Không có trạm trong 20 km | `GET /aqi/current` | `404 NO_STATION_COVERAGE` | FE "chưa có dữ liệu khu vực này" |
 | | Có dữ liệu đầy đủ | `GET /aqi/current` | `200` + `reading.aqi`, `reading.level`, `advice` | FE vẽ gauge/badge/map/khuyến nghị |
-| **6. History** | Không có dữ liệu trong khoảng đã chọn | — (endpoint `GET /api/v1/aqi/history` ở Bước 7/8) | — | Ngoài phạm vi 4 endpoint của slice |
-| **7. Alerts** | Danh sách rỗng | — (endpoint `GET /api/v1/alerts` ở Bước 7/8) | — | Ngoài phạm vi 4 endpoint của slice |
+| **6. History** | Có dữ liệu trong khoảng `7d`/`30d` | `GET /aqi/history` | `200` + `points[]` (`bucket_start`, `avg_aqi`, `min_aqi`, `max_aqi`, `level`) | FE vẽ biểu đồ line/area dùng `AqiBadge` trong tooltip |
+| | Không có dữ liệu trong khoảng đã chọn | `GET /aqi/history` | `200` + `points: []` | FE hiển thị empty state rõ ràng, giữ bộ chọn `7d`/`30d` |
+| | Lỗi vị trí / không có trạm | `GET /aqi/history` | `404 LOCATION_NOT_FOUND` / `NO_STATION_COVERAGE` | FE hướng dẫn bổ sung vị trí hoặc báo chưa phủ trạm |
+| **7. Alerts** | Danh sách rỗng | — (endpoint `GET /api/v1/alerts` ở Bước 8) | — | Chờ `S08-FG-04-CL-01` |
 
-> Kết luận đối chiếu: các nhánh của Flow 1, 2, 3, 5 (tương ứng 4 endpoint) đều có field/code phản hồi đầy đủ. Flow 4, 6, 7 nằm ngoài slice và cần endpoint bổ sung (xem mục 6) — đã được nhận diện tường minh, không bỏ sót âm thầm.
+> Kết luận đối chiếu: các nhánh của Flow 1–6 (bao gồm `POST/DELETE /push-subscriptions` và `GET /aqi/history`) đều đã có field/code phản hồi đầy đủ. Flow 7 (`GET /api/v1/alerts`) được chốt qua `S08-FG-04-CL-01`.
 
 ---
 
