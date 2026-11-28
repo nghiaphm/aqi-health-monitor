@@ -1,12 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { UpsertLocationResponse, LocationLabel } from "@/types/location";
-import { upsertLocation } from "@/lib/api/locations";
-import { useAuth } from "@/store/auth-store";
+import { AlertCircle, ChevronRight, MapPin, Navigation } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { MapPin, Navigation, AlertCircle, ChevronRight } from "lucide-react";
+import { upsertLocation } from "@/lib/api/locations";
+import { useAuth } from "@/store/auth-store";
+import { LocationLabel, UpsertLocationResponse } from "@/types/location";
 
 interface LocationPickerProps {
   onSuccess?: (res: UpsertLocationResponse) => void;
@@ -25,9 +25,8 @@ export function LocationPicker({
   const [showManualForm, setShowManualForm] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Manual form fields
   const [label, setLabel] = useState<LocationLabel>(defaultLabel);
-  const [latitude, setLatitude] = useState<string>("21.028511"); // Mặc định Hà Nội
+  const [latitude, setLatitude] = useState<string>("21.028511");
   const [longitude, setLongitude] = useState<string>("105.854444");
   const [city, setCity] = useState<string>("Hà Nội");
 
@@ -57,7 +56,11 @@ export function LocationPicker({
           await refreshUser();
           if (onSuccess) onSuccess(res);
         } catch (err: unknown) {
-          setErrorMsg(err instanceof Error ? err.message : "Không thể lưu vị trí GPS lên máy chủ.");
+          setErrorMsg(
+            err instanceof Error
+              ? err.message
+              : "Không thể lưu vị trí GPS lên máy chủ."
+          );
         } finally {
           setIsGettingGps(false);
         }
@@ -65,7 +68,9 @@ export function LocationPicker({
       (err) => {
         setIsGettingGps(false);
         if (err.code === err.PERMISSION_DENIED) {
-          setErrorMsg("Bạn đã từ chối quyền truy cập vị trí. Hãy nhập tọa độ hoặc thành phố thủ công.");
+          setErrorMsg(
+            "Bạn đã từ chối quyền truy cập vị trí. Hãy nhập tọa độ hoặc thành phố thủ công."
+          );
         } else {
           setErrorMsg("Không thể xác định vị trí GPS. Vui lòng nhập thủ công.");
         }
@@ -103,55 +108,67 @@ export function LocationPicker({
       await refreshUser();
       if (onSuccess) onSuccess(res);
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : "Không thể lưu vị trí thủ công. Vui lòng thử lại.");
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : "Không thể lưu vị trí thủ công. Vui lòng thử lại."
+      );
     } finally {
       setIsSubmittingManual(false);
     }
   };
 
   return (
-    <div className="space-y-6">
-      {errorMsg && (
-        <div className="flex items-center gap-2 p-3 text-sm rounded-lg bg-destructive/10 text-destructive border border-destructive/20">
-          <AlertCircle className="w-4 h-4 shrink-0" />
+    <div className="space-y-5">
+      {errorMsg ? (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 p-3.5 text-xs rounded-xl bg-destructive/10 text-destructive border border-destructive/20"
+        >
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>{errorMsg}</span>
         </div>
-      )}
+      ) : null}
 
-      {/* Primary: GPS Button */}
-      <div className="p-6 rounded-2xl border bg-card text-center space-y-4">
-        <div className="w-12 h-12 rounded-full bg-primary/10 text-primary flex items-center justify-center mx-auto">
-          <Navigation className="w-6 h-6 animate-pulse" />
+      {/* Primary: GPS Action */}
+      <div className="p-6 rounded-xl border bg-background/60 text-center space-y-4">
+        <div className="w-11 h-11 rounded-2xl bg-secondary text-primary flex items-center justify-center mx-auto">
+          <Navigation className="w-5 h-5" />
         </div>
         <div className="space-y-1">
-          <h3 className="font-semibold text-base">Định vị tự động qua GPS</h3>
-          <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-            Hệ thống sẽ lấy tọa độ hiện tại của bạn để tìm trạm đo chất lượng không khí gần nhất trong bán kính 20 km.
+          <h3 className="font-semibold text-sm text-foreground">
+            Định vị tự động qua GPS
+          </h3>
+          <p className="text-xs text-muted-foreground max-w-sm mx-auto leading-relaxed">
+            Lấy tọa độ hiện tại của thiết bị để kết nối trạm quan trắc không khí gần nhất trong bán kính 20 km.
           </p>
         </div>
         <Button
           type="button"
           onClick={handleUseGps}
           disabled={isGettingGps}
-          className="w-full sm:w-auto px-6 h-11 text-sm font-medium"
+          className="w-full sm:w-auto px-6 h-11 text-sm font-semibold"
         >
           {isGettingGps ? "Đang lấy tọa độ GPS..." : "Dùng vị trí hiện tại của tôi"}
         </Button>
       </div>
 
-      {/* Secondary: Manual Toggle */}
+      {/* Secondary: Manual Coordinates Form */}
       <div className="text-center">
         {!showManualForm ? (
           <button
             type="button"
             onClick={() => setShowManualForm(true)}
-            className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-4"
+            className="text-xs font-medium text-primary hover:underline underline-offset-4 py-1"
           >
-            Hoặc nhập tọa độ / địa chỉ thủ công
+            Hoặc nhập tọa độ / thành phố thủ công
           </button>
         ) : (
-          <form onSubmit={handleManualSubmit} className="p-5 rounded-2xl border bg-card text-left space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b">
+          <form
+            onSubmit={handleManualSubmit}
+            className="p-5 rounded-xl border bg-background/60 text-left space-y-4"
+          >
+            <div className="flex items-center justify-between pb-2.5 border-b">
               <span className="font-semibold text-sm flex items-center gap-2">
                 <MapPin className="w-4 h-4 text-primary" />
                 Nhập vị trí thủ công
@@ -165,9 +182,11 @@ export function LocationPicker({
               </button>
             </div>
 
-            <div className="space-y-2">
-              <label className="text-xs font-medium">Loại vị trí</label>
-              <div className="flex gap-4">
+            <fieldset className="space-y-2">
+              <legend className="text-xs font-semibold text-foreground">
+                Loại vị trí
+              </legend>
+              <div className="flex flex-wrap gap-4 pt-1">
                 <label className="flex items-center gap-2 text-xs cursor-pointer">
                   <input
                     type="radio"
@@ -189,59 +208,71 @@ export function LocationPicker({
                   <span>Nhà riêng (home)</span>
                 </label>
               </div>
-            </div>
+            </fieldset>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-xs font-medium">Vĩ độ (Latitude)</label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label htmlFor="loc-lat" className="text-xs font-semibold block">
+                  Vĩ độ (Latitude)
+                </label>
                 <Input
+                  id="loc-lat"
                   value={latitude}
                   onChange={(e) => setLatitude(e.target.value)}
                   placeholder="21.028511"
-                  className="h-9 text-xs"
+                  className="h-10 text-xs font-mono"
                 />
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium">Kinh độ (Longitude)</label>
+              <div className="space-y-1.5">
+                <label htmlFor="loc-lng" className="text-xs font-semibold block">
+                  Kinh độ (Longitude)
+                </label>
                 <Input
+                  id="loc-lng"
                   value={longitude}
                   onChange={(e) => setLongitude(e.target.value)}
                   placeholder="105.854444"
-                  className="h-9 text-xs"
+                  className="h-10 text-xs font-mono"
                 />
               </div>
             </div>
 
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Tên thành phố / Khu vực (tùy chọn)</label>
+            <div className="space-y-1.5">
+              <label htmlFor="loc-city" className="text-xs font-semibold block">
+                Thành phố / Khu vực (tùy chọn)
+              </label>
               <Input
+                id="loc-city"
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
                 placeholder="Hà Nội hoặc TP. Hồ Chí Minh"
-                className="h-9 text-xs"
+                className="h-10 text-xs"
               />
             </div>
 
-            <Button type="submit" disabled={isSubmittingManual} className="w-full h-9 text-xs">
-              {isSubmittingManual ? "Đang lưu..." : "Xác nhận lưu vị trí"}
+            <Button
+              type="submit"
+              disabled={isSubmittingManual}
+              className="w-full h-10 text-xs font-semibold"
+            >
+              {isSubmittingManual ? "Đang lưu..." : "Lưu vị trí"}
             </Button>
           </form>
         )}
       </div>
 
-      {/* Tertiary: Skip Option */}
-      {onSkip && (
-        <div className="pt-2 text-center border-t">
+      {onSkip ? (
+        <div className="pt-3 text-center border-t">
           <button
             type="button"
             onClick={onSkip}
-            className="text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1"
+            className="text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1 py-1"
           >
             Bỏ qua bước này, bổ sung vị trí sau
             <ChevronRight className="w-3.5 h-3.5" />
           </button>
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

@@ -36,7 +36,7 @@ func Load() Config {
 		RedisAddr:         redisAddr,
 		WAQIToken:         env("WAQI_API_TOKEN", ""),
 		WAQIBaseURL:       env("WAQI_BASE_URL", "https://api.waqi.info"),
-		CORSAllowedOrigin: env("CORS_ALLOWED_ORIGIN", "http://localhost:3000"),
+		CORSAllowedOrigin: env("CORS_ALLOWED_ORIGIN", "http://localhost:3000,http://127.0.0.1:3000"),
 		ResendAPIKey:      env("RESEND_API_KEY", ""),
 		ResendFromEmail:   env("RESEND_FROM_EMAIL", "AQI Health Monitor <onboarding@resend.dev>"),
 		ResendBaseURL:     env("RESEND_BASE_URL", "https://api.resend.com"),

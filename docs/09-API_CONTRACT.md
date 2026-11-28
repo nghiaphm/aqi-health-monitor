@@ -1,6 +1,6 @@
 # API Contract — AQI Health Monitor
 
-> **Trạng thái**: Bước 6 (4 endpoint Vertical Slice ✅ Xong) → đang mở rộng theo từng Feature Group ở Bước 8 (`S08-FG-01`: `POST/DELETE /api/v1/push-subscriptions` ✅ Chốt).
+> **Trạng thái**: Bước 6 (4 endpoint Vertical Slice ✅ Xong) → mở rộng đầy đủ theo từng Feature Group ở Bước 8 (`S08-FG-01`: `POST/DELETE /api/v1/push-subscriptions` ✅ Chốt; `S08-FG-03`: `GET /api/v1/aqi/history` ✅ Chốt; `S08-FG-04`: `GET /api/v1/alerts` ✅ Chốt).
 >
 > - Tên file vật lý: `docs/09-API_CONTRACT.md` — trong bảng `TASKS.md`/`CURRENT-TASK.md` gọi tắt là `API-CONTRACT.md`.
 > - Nguồn đối chiếu bắt buộc (không tự suy đoán field/quy tắc nghiệp vụ ngoài các file này):
@@ -35,6 +35,8 @@
    - [4.4 GET /api/v1/aqi/current](#44-get-apiv1aqicurrent)
    - [4.5 POST /api/v1/push-subscriptions](#45-post-apiv1push-subscriptions)
    - [4.6 DELETE /api/v1/push-subscriptions](#46-delete-apiv1push-subscriptions)
+   - [4.7 GET /api/v1/aqi/history](#47-get-apiv1aqihistory)
+   - [4.8 GET /api/v1/alerts](#48-get-apiv1alerts)
 5. [Đối chiếu với USER-FLOWS (7 flow)](#5-đối-chiếu-với-user-flows-7-flow)
 6. [Quyết định & backlog sau Bước 6](#6-quyết-định--backlog-sau-bước-6)
 
@@ -50,8 +52,10 @@
 | 4 | `GET /api/v1/aqi/current` | AQI hiện tại tại 1 vị trí đã lưu của user (màn hình Dashboard) | Flow 5 |
 | 5 | `POST /api/v1/push-subscriptions` | Đăng ký/làm mới Web Push subscription của trình duyệt cho user | Flow 4 |
 | 6 | `DELETE /api/v1/push-subscriptions` | Tắt mềm (`is_active = false`) Web Push subscription theo `endpoint` của user | Flow 4 |
+| 7 | `GET /api/v1/aqi/history` | Chuỗi lịch sử AQI gộp theo `time_bucket` (`7d` → `6 hours`, `30d` → `1 day`) cho 1 vị trí đã lưu của user (màn hình History) | Flow 6 |
+| 8 | `GET /api/v1/alerts` | Danh sách lịch sử cảnh báo đã gửi/thử gửi của chính user (`alerts_log`, phân trang + lọc `channel`/`status`) | Flow 7 |
 
-Ghi chú phạm vi: History (Flow 6), Alerts list (Flow 7) chưa chốt trong tài liệu này — xem mục [6](#6-quyết-định--backlog-sau-bước-6).
+Ghi chú phạm vi: Toàn bộ 7 User Flow của MVP đã có API contract tương ứng.
 
 ---
 
@@ -85,7 +89,7 @@ Authorization: Bearer <access_token>
 
 ### 2.4 ID
 
-- Mọi resource ID (`user`, `health_profile`, `alert_threshold`, `location`, `station`, `push_subscription`) là **UUID v4**, truyền/nhận dưới dạng **string**.
+- Mọi resource ID (`user`, `health_profile`, `alert_threshold`, `location`, `station`, `push_subscription`, `alert_log`) là **UUID v4**, truyền/nhận dưới dạng **string**.
 - Format chuẩn: `xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx` (hex, lowercase). Backend sinh bằng `gen_random_uuid()` (DB) / `google/uuid` (Go).
 - Không expose ID gốc bên thứ ba (VD: `waqi_station_id`) làm ID của API — theo đúng `07-DATABASE_DESIGN.md` mục 3.5.
 
@@ -170,7 +174,7 @@ Mọi mã lỗi dưới đây đều **đối chiếu được với tài liệu
 | Code | HTTP | Ý nghĩa | Endpoint nào trả (trong 4 endpoint) | Nguồn tài liệu |
 | --- | --- | --- | --- | --- |
 | `UNAUTHORIZED` | 401 | Token thiếu / không hợp lệ / hết hạn — không xác định được user | Tất cả | `06-SYSTEM-FLOW.md` GĐ1; `03-USER-FLOWS.md` Flow 1 ("đăng nhập thất bại") |
-| `VALIDATION_ERROR` | 400 | Payload sai cấu trúc/kiểu/giá trị: sai enum, thiếu field bắt buộc, `lat`/`lng` ngoài khoảng, `threshold_aqi > 500`, không phải số nguyên, URL/key push không hợp lệ… Kèm `details[]`. | `POST /health-profile`, `POST /locations`, `GET /aqi/current`, `POST/DELETE /push-subscriptions` | `08-SA.docx` mục 5.2 (input validation, đặc biệt tọa độ GPS); `03-USER-FLOWS.md` Flow 3 ("giá trị nhập không hợp lệ"); CHECK `0–500` trong `07-DATABASE_DESIGN.md` mục 3.3 |
+| `VALIDATION_ERROR` | 400 | Payload sai cấu trúc/kiểu/giá trị: sai enum, thiếu field bắt buộc, `lat`/`lng` ngoài khoảng, `threshold_aqi > 500`, không phải số nguyên, URL/key push không hợp lệ, `limit`/`offset`/`channel`/`status` sai… Kèm `details[]`. | `POST /health-profile`, `POST /locations`, `GET /aqi/current`, `GET /aqi/history`, `POST/DELETE /push-subscriptions`, `GET /alerts` | `08-SA.docx` mục 5.2 (input validation, đặc biệt tọa độ GPS); `03-USER-FLOWS.md` Flow 3 ("giá trị nhập không hợp lệ"); CHECK `0–500` trong `07-DATABASE_DESIGN.md` mục 3.3 |
 | `THRESHOLD_TOO_LOW` | 422 | `custom_threshold_aqi < 50` — yêu cầu hợp lệ về cấu trúc nhưng vi phạm ràng buộc nghiệp vụ. **Không** tự clamp lại giá trị. | `POST /health-profile` | `02-BUSINESS-RULES.md` mục 1 ("từ chối giá trị dưới 50… Trả lỗi rõ ràng cho Frontend hiển thị, không âm thầm clamp") |
 | `PROFILE_NOT_FOUND` | 404 | Thao tác **yêu cầu hồ sơ đã tồn tại** nhưng user chưa có `health_profile` | Không endpoint nào trong 4 endpoint này (xem mục [6](#6-quyết-định--backlog-sau-bước-6)) — dự kiến cho endpoint profile/threshold riêng ở Bước 7/8 | `02-BUSINESS-RULES.md` mục 0 (invariant profile); `03-USER-FLOWS.md` Flow 2 |
 | `LOCATION_NOT_FOUND` | 404 | `location_id` không tồn tại / không thuộc user; hoặc user **không có vị trí nào** để resolve mặc định | `GET /aqi/current` | `03-USER-FLOWS.md` Flow 5 ("chưa có vị trí đã lưu") |
@@ -255,6 +259,19 @@ Các file backend đã scaffold (nội dung sẽ viết ở Bước 7). Quy ư�
 | `created_at` | string (ISO) | Thời điểm tạo bản ghi |
 
 *(Lưu ý bảo mật: `p256dh_key` và `auth_key` là write-only từ client, không trả lại trong response.)*
+
+### 3.7. `AlertLogItem` (alerts_log)
+
+| Field | Kiểu | Mô tả |
+| --- | --- | --- |
+| `id` | string (UUID) | ID bản ghi trong `alerts_log` |
+| `aqi` | integer | Chỉ số AQI tại thời điểm kích hoạt cảnh báo (`alerts_log.aqi_value`) |
+| `level` | enum | Phân cấp 6 mức EPA theo [2.8](#28-aqi-level-code) dựa trên `aqi` |
+| `channel` | enum | Kênh gửi: `"web_push"` \| `"email"` |
+| `status` | enum | Kết quả gửi hệ thống ghi nhận: `"sent"` \| `"failed"` (`"sent"` **không** đồng nghĩa bằng chứng user đã đọc/nhận) |
+| `sent_at` | string (ISO UTC) | Thời điểm hệ thống ghi nhận nỗ lực gửi (`TIMESTAMPTZ`, RFC3339 UTC) |
+| `station` | object | Trạm kích hoạt (`id`, `name`, `city`) từ `JOIN stations` |
+| `location` | object \| null | Vị trí user tương ứng (`id`, `label`, `city`) từ `LEFT JOIN user_locations`; trả `null` nếu `location_id IS NULL` (`ON DELETE SET NULL`) |
 
 ---
 
@@ -749,6 +766,200 @@ Ví dụ khi **không gửi** `custom_threshold_aqi` (`asthma` + `adult` + `norm
 
 ---
 
+### 4.7 GET /api/v1/aqi/history
+
+> Đã chốt qua **`S08-FG-03-CL-01`**.
+
+**Mục đích**: Lấy chuỗi lịch sử AQI theo khoảng `7d` hoặc `30d` tại trạm active gần nhất (≤ 20 km) tương ứng với 1 vị trí của user để vẽ biểu đồ xu hướng (Flow 6).
+
+**Chuỗi file tương tác**:
+
+`handler/aqi_handler.go` (`GetHistory`) → `service/aqi_service.go` (`GetHistory`, gọi `UserSyncer.FindOrCreate` → `location_repo` → `station_repo.FindNearestWithin` → `aqi_reading_repo.GetHistoryBuckets`)
+
+**Query parameters**:
+
+| Param | Kiểu | Bắt buộc | Mặc định | Quy tắc |
+| --- | --- | --- | --- | --- |
+| `range` | string (enum) | ❌ | `"7d"` | Chỉ chấp nhận `"7d"` hoặc `"30d"`; giá trị khác → `400 VALIDATION_ERROR` |
+| `location_id` | string (UUID) | ❌ | vị trí `label = "current"` của user | Nếu truyền: phải đúng UUID (`400 VALIDATION_ERROR`) và phải thuộc user hiện tại (`404 LOCATION_NOT_FOUND`). Nếu bỏ trống: lấy location `label = "current"`, không có → `404 LOCATION_NOT_FOUND` |
+
+**Quy tắc gộp bucket (TimescaleDB `time_bucket`)**:
+
+- Khoảng truy vấn: `[now - 7d, now]` với `range=7d`; `[now - 30d, now]` với `range=30d` (UTC).
+- Kích thước bucket (`bucket_interval`):
+  - `range=7d` → `'6 hours'` (`time_bucket('6 hours', time)`)
+  - `range=30d` → `'1 day'` (`time_bucket('1 day', time)`)
+- Chỉ trả các bucket thực sự có reading (sắp xếp `bucket_start ASC`), không nội suy hay chèn điểm 0 cho khoảng trống.
+- Không áp quy tắc `DATA_STALE` (> 3 giờ) vì đây là dữ liệu lịch sử nhiều ngày.
+
+**Response `200 OK` (có dữ liệu)**:
+
+```json
+{
+  "location": {
+    "id": "550e8400-e29b-41d4-a716-446655440000",
+    "label": "current",
+    "latitude": 21.0285,
+    "longitude": 105.8542,
+    "city": "Hà Nội"
+  },
+  "station": {
+    "id": "770e8400-e29b-41d4-a716-446655440022",
+    "name": "Cầu Giấy, Hà Nội",
+    "city": "Hà Nội",
+    "distance_m": 1850
+  },
+  "range": "7d",
+  "bucket_interval": "6 hours",
+  "from": "2026-11-08T13:30:00Z",
+  "to": "2026-11-15T13:30:00Z",
+  "points": [
+    {
+      "bucket_start": "2026-11-14T12:00:00Z",
+      "avg_aqi": 112,
+      "min_aqi": 98,
+      "max_aqi": 135,
+      "level": "unhealthy_sensitive",
+      "sample_count": 5
+    }
+  ]
+}
+```
+
+**Response `200 OK` (Empty state — có location và trạm hợp lệ, chưa có reading nào trong khoảng đã chọn)**:
+
+- Trả `200 OK` với cùng cấu trúc `location`, `station`, `range`, `bucket_interval`, `from`, `to` và `"points": []` (mảng rỗng, **không** `null`, **không** trả `404 NO_DATA`). FE dựa vào `points.length === 0` để hiển thị trạng thái rỗng thay vì vẽ biểu đồ trống.
+
+**Bảng field**:
+
+| Field | Kiểu | Bắt buộc | Mô tả |
+| --- | --- | --- | --- |
+| `location` | object | ✅ | Vị trí đã chọn (`id`, `label`, `latitude`, `longitude`, `city`) |
+| `station` | object | ✅ | Trạm active gần nhất trong 20 km (`id`, `name`, `city`, `distance_m`) |
+| `range` | enum | ✅ | `"7d"` \| `"30d"` |
+| `bucket_interval` | string | ✅ | `"6 hours"` (với `7d`) \| `"1 day"` (với `30d`) |
+| `from` / `to` | string (ISO UTC) | ✅ | Mốc bắt đầu và kết thúc cửa sổ truy vấn |
+| `points` | array[object] | ✅ | Danh sách bucket theo `bucket_start ASC` (mảng `[]` nếu chưa có dữ liệu) |
+| `points[].bucket_start` | string (ISO UTC) | ✅ | Mốc bắt đầu bucket do TimescaleDB `time_bucket` trả |
+| `points[].avg_aqi` | integer | ✅ | Trung bình làm tròn `ROUND(AVG(aqi))::int` |
+| `points[].min_aqi` | integer | ✅ | Giá trị nhỏ nhất trong bucket |
+| `points[].max_aqi` | integer | ✅ | Giá trị lớn nhất trong bucket |
+| `points[].level` | enum | ✅ | Phân cấp theo [2.8](#28-aqi-level-code) dựa trên `avg_aqi` |
+| `points[].sample_count` | integer | ✅ | Số reading gốc trong bucket |
+
+**Lỗi**:
+
+| HTTP | Code | Ví dụ điều kiện |
+| --- | --- | --- |
+| 400 | `VALIDATION_ERROR` | `range` khác `7d`/`30d` hoặc `location_id` sai định dạng UUID |
+| 401 | `UNAUTHORIZED` | Token thiếu hoặc không hợp lệ |
+| 404 | `LOCATION_NOT_FOUND` | `location_id` không tồn tại / không thuộc user; hoặc user chưa có vị trí `current` khi bỏ trống `location_id` |
+| 404 | `NO_STATION_COVERAGE` | Không có trạm active nào trong bán kính 20 km quanh location |
+
+---
+
+### 4.8 GET /api/v1/alerts
+
+> Đã chốt qua **`S08-FG-04-CL-01`**.
+
+**Mục đích**: Lấy danh sách lịch sử các lần hệ thống đã gửi / thử gửi cảnh báo AQI cho chính user hiện tại (Flow 7, Wireframe 07). Thao tác **chỉ đọc (read-only)**, không thay đổi dữ liệu `alerts_log`.
+
+**Auth**: ✅ Bearer token.
+
+**Ownership & Per-user Isolation**:
+
+- Luôn lọc `WHERE a.user_id = $1` theo `user_id` nội bộ resolve từ JWT `sub` (`UserSyncer.FindOrCreate`).
+- Không nhận `user_id` từ query param — user A tuyệt đối không thể truy cập bản ghi cảnh báo của user B.
+
+**Chuỗi file tương tác**:
+
+```
+[frontend] lib/api/alerts.ts (app/(dashboard)/alerts/page.tsx)
+  → GET /api/v1/alerts?limit=20&offset=0[&channel=...][&status=...] (Bearer token)
+[backend]
+  1. cmd/api/main.go                       — route GET /api/v1/alerts, auth middleware
+  2. internal/middleware/auth_middleware.go — verify JWT, gắn claims
+  3. internal/handler/alert_handler.go     — List(): parse & validate limit/offset/channel/status
+  4. internal/service/alert_history_service.go — ListByUser(claims, filter):
+        - FindOrCreate user theo keycloak_id
+        - truy vấn alerts_log JOIN stations LEFT JOIN user_locations + COUNT(*) tổng số dòng khớp
+        - map aqi_value → level theo service.AQILevel
+  5. internal/repository/alert_log_repo.go — ListByUserID (ORDER BY sent_at DESC, id DESC)
+  6. PostgreSQL                            — bảng alerts_log, stations, user_locations
+[backend] → 200 JSON { items, pagination } (hoặc error envelope)
+```
+
+**Query parameters**:
+
+| Param | Kiểu | Bắt buộc | Mặc định | Quy tắc |
+| --- | --- | --- | --- | --- |
+| `limit` | integer | ❌ | `20` | Số bản ghi mỗi trang, nằm trong `[1..100]`; ngoài khoảng hoặc không phải số nguyên → `400 VALIDATION_ERROR` |
+| `offset` | integer | ❌ | `0` | Vị trí bắt đầu, phải `>= 0`; âm hoặc không phải số nguyên → `400 VALIDATION_ERROR` |
+| `channel` | string (enum) | ❌ | *(tất cả)* | Nếu truyền: chỉ chấp nhận `"web_push"` hoặc `"email"`; giá trị khác → `400 VALIDATION_ERROR` |
+| `status` | string (enum) | ❌ | *(tất cả: cả `sent` & `failed`)* | Nếu truyền: chỉ chấp nhận `"sent"` hoặc `"failed"`; giá trị khác → `400 VALIDATION_ERROR` |
+
+**Ngữ nghĩa `status` & `channel` (bắt buộc giữ đúng trên UI)**:
+
+- Mặc định khi không truyền `status`, API trả về **cả `sent` lẫn `failed`** để đảm bảo minh bạch lịch sử gửi.
+- `status = "sent"` phản ánh nhà cung cấp thông báo (Web Push service / Resend Email) đã tiếp nhận yêu cầu gửi từ hệ thống — **không** đồng nghĩa bằng chứng user đã nhận hoặc đã đọc thông báo.
+- `status = "failed"` phản ánh nỗ lực gửi của hệ thống thất bại sau khi đã thử theo chính sách retry của `S08-FG-02`.
+
+**Response `200 OK` (có dữ liệu)**:
+
+```json
+{
+  "items": [
+    {
+      "id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+      "aqi": 168,
+      "level": "unhealthy",
+      "channel": "web_push",
+      "status": "sent",
+      "sent_at": "2026-11-28T07:05:00Z",
+      "station": {
+        "id": "770e8400-e29b-41d4-a716-446655440022",
+        "name": "Cầu Giấy, Hà Nội",
+        "city": "Hà Nội"
+      },
+      "location": {
+        "id": "550e8400-e29b-41d4-a716-446655440000",
+        "label": "current",
+        "city": "Hà Nội"
+      }
+    }
+  ],
+  "pagination": {
+    "limit": 20,
+    "offset": 0,
+    "total": 1,
+    "has_more": false
+  }
+}
+```
+
+**Response `200 OK` (Empty state — user chưa từng có cảnh báo nào hoặc không có bản ghi khớp bộ lọc)**:
+
+- Trả `200 OK` với `"items": []` (mảng rỗng, **không** `null`) và `"pagination": { "limit": 20, "offset": 0, "total": 0, "has_more": false }`. FE hiển thị Empty State theo User Flow 7 thay vì bảng trống.
+
+**Bảng field response**:
+
+| Field | Kiểu | Bắt buộc | Mô tả |
+| --- | --- | --- | --- |
+| `items` | array[`AlertLogItem`] | ✅ | Danh sách bản ghi sắp xếp `sent_at DESC, id DESC` (mảng `[]` nếu rỗng) |
+| `pagination.limit` | integer | ✅ | Giá trị `limit` đã áp dụng |
+| `pagination.offset` | integer | ✅ | Giá trị `offset` đã áp dụng |
+| `pagination.total` | integer | ✅ | Tổng số bản ghi khớp filter của user |
+| `pagination.has_more` | boolean | ✅ | `true` nếu `offset + len(items) < total`, ngược lại `false` |
+
+**Lỗi**:
+
+| HTTP | Code | Ví dụ điều kiện |
+| --- | --- | --- |
+| 400 | `VALIDATION_ERROR` | `limit` ngoài `[1..100]`, `offset < 0`, `channel` khác `web_push`/`email`, hoặc `status` khác `sent`/`failed` |
+| 401 | `UNAUTHORIZED` | Token thiếu hoặc không hợp lệ |
+
+---
+
 ## 5. Đối chiếu với USER-FLOWS (7 flow)
 
 Đảm bảo **mọi nhánh rẽ trong USER-FLOWS đều có response field / error code tương ứng** để FE xử lý. Cột "Field/Code FE dùng" ghi đúng dữ liệu FE cần đọc để rẽ nhánh.
@@ -776,10 +987,14 @@ Ví dụ khi **không gửi** `custom_threshold_aqi` (`asthma` + `adult` + `norm
 | | Reading quá cũ (> 3 giờ) | `GET /aqi/current` | `422 DATA_STALE` | FE trạng thái "chưa có dữ liệu mới" |
 | | Không có trạm trong 20 km | `GET /aqi/current` | `404 NO_STATION_COVERAGE` | FE "chưa có dữ liệu khu vực này" |
 | | Có dữ liệu đầy đủ | `GET /aqi/current` | `200` + `reading.aqi`, `reading.level`, `advice` | FE vẽ gauge/badge/map/khuyến nghị |
-| **6. History** | Không có dữ liệu trong khoảng đã chọn | — (endpoint `GET /api/v1/aqi/history` ở Bước 7/8) | — | Ngoài phạm vi 4 endpoint của slice |
-| **7. Alerts** | Danh sách rỗng | — (endpoint `GET /api/v1/alerts` ở Bước 7/8) | — | Ngoài phạm vi 4 endpoint của slice |
+| **6. History** | Có dữ liệu trong khoảng `7d`/`30d` | `GET /aqi/history` | `200` + `points[]` (`bucket_start`, `avg_aqi`, `min_aqi`, `max_aqi`, `level`) | FE vẽ biểu đồ line/area dùng `AqiBadge` trong tooltip |
+| | Không có dữ liệu trong khoảng đã chọn | `GET /aqi/history` | `200` + `points: []` | FE hiển thị empty state rõ ràng, giữ bộ chọn `7d`/`30d` |
+| | Lỗi vị trí / không có trạm | `GET /aqi/history` | `404 LOCATION_NOT_FOUND` / `NO_STATION_COVERAGE` | FE hướng dẫn bổ sung vị trí hoặc báo chưa phủ trạm |
+| **7. Alerts** | Có lịch sử cảnh báo (`sent` / `failed`) | `GET /alerts` | `200` + `items[]` (`aqi`, `level`, `channel`, `status`, `sent_at`, `station`, `location`) + `pagination` | FE hiển thị danh sách kèm AQI badge, kênh, trạng thái trung thực (`sent` = đã gửi hệ thống, `failed` = gửi thất bại) |
+| | Danh sách rỗng | `GET /alerts` | `200` + `items: []`, `pagination.total == 0` | FE hiển thị trạng thái rỗng theo User Flow 7 thay vì bảng trống |
+| | Lọc theo `channel`/`status` sai hoặc chưa đăng nhập | `GET /alerts` | `400 VALIDATION_ERROR` / `401 UNAUTHORIZED` | FE báo lỗi rõ ràng hoặc redirect login |
 
-> Kết luận đối chiếu: các nhánh của Flow 1, 2, 3, 5 (tương ứng 4 endpoint) đều có field/code phản hồi đầy đủ. Flow 4, 6, 7 nằm ngoài slice và cần endpoint bổ sung (xem mục 6) — đã được nhận diện tường minh, không bỏ sót âm thầm.
+> Kết luận đối chiếu: Toàn bộ các nhánh của cả 7 User Flow (Flow 1–7) đều đã có API contract và field/code phản hồi đầy đủ.
 
 ---
 
