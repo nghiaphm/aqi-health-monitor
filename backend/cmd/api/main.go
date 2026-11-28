@@ -73,10 +73,11 @@ func run() error {
 	mux.Handle("POST /api/v1/health-profile", mwpkg.Auth(verifier, http.HandlerFunc(healthProfileHandler.Upsert)))
 	mux.Handle("POST /api/v1/locations", mwpkg.Auth(verifier, http.HandlerFunc(locationHandler.Upsert)))
 	mux.Handle("GET /api/v1/aqi/current", mwpkg.Auth(verifier, http.HandlerFunc(aqiHandler.GetCurrent)))
+	mux.Handle("GET /api/v1/aqi/history", mwpkg.Auth(verifier, http.HandlerFunc(aqiHandler.GetHistory)))
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.AppPort,
-		Handler:           mux,
+		Handler:           mwpkg.CORS(cfg.CORSAllowedOrigins, mux),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

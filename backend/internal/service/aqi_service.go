@@ -18,10 +18,11 @@ import (
 )
 
 var (
-	ErrLocationNotFound  = errors.New("location not found")
-	ErrNoStationCoverage = errors.New("no station coverage within 20km")
-	ErrNoData            = errors.New("no data for station")
-	ErrDataStale         = errors.New("data stale")
+	ErrLocationNotFound    = errors.New("location not found")
+	ErrNoStationCoverage   = errors.New("no station coverage within 20km")
+	ErrNoData              = errors.New("no data for station")
+	ErrDataStale           = errors.New("data stale")
+	ErrInvalidHistoryRange = errors.New("invalid history range")
 )
 
 type CurrentLocation struct {
@@ -68,6 +69,27 @@ type CurrentAQIResult struct {
 	Advice   Advice          `json:"advice"`
 }
 
+// HistoryPoint đại diện 1 bucket AQI tổng hợp (theo time_bucket) trên biểu đồ lịch sử.
+type HistoryPoint struct {
+	BucketStart time.Time `json:"bucket_start"`
+	AvgAQI      int       `json:"avg_aqi"`
+	MinAQI      int       `json:"min_aqi"`
+	MaxAQI      int       `json:"max_aqi"`
+	Level       string    `json:"level"`
+	SampleCount int       `json:"sample_count"`
+}
+
+// HistoryAQIResult chứa chuỗi lịch sử AQI theo khoảng 7d hoặc 30d cho 1 vị trí của user.
+type HistoryAQIResult struct {
+	Location       CurrentLocation `json:"location"`
+	Station        CurrentStation  `json:"station"`
+	Range          string          `json:"range"`
+	BucketInterval string          `json:"bucket_interval"`
+	From           time.Time       `json:"from"`
+	To             time.Time       `json:"to"`
+	Points         []HistoryPoint  `json:"points"`
+}
+
 const cacheTTL = 20 * time.Minute
 
 // cityBounds: bounding box gần đúng để discovery trạm cho 2 thành phố trong scope MVP
@@ -111,14 +133,35 @@ type cachedReading struct {
 	MeasuredAt        time.Time `json:"measured_at"`
 }
 
-// AQIService xử lý ingestion: đồng bộ trạm + fetch reading + ghi cache, và API tra cứu AQI hiện tại.
+type aqiUserSyncer interface {
+	FindOrCreate(ctx context.Context, claims authpkg.Claims) (*models.User, error)
+}
+
+type aqiLocationReader interface {
+	FindByIDAndUserID(ctx context.Context, id, userID string) (*models.UserLocation, error)
+	FindByUserAndLabel(ctx context.Context, userID, label string) (*models.UserLocation, error)
+}
+
+type aqiStationRepository interface {
+	UpsertByWAQIID(ctx context.Context, waqiStationID, name string, lat, lon float64, city *string) (*models.Station, error)
+	ListActive(ctx context.Context) ([]models.Station, error)
+	FindNearestWithin(ctx context.Context, lat, lon, maxMeters float64) (*repository.NearestStation, error)
+}
+
+type aqiReadingRepository interface {
+	Insert(ctx context.Context, rd models.AQIReading) (bool, error)
+	GetLatest(ctx context.Context, stationID string) (*models.AQIReading, error)
+	GetHistoryBuckets(ctx context.Context, stationID, bucketInterval string, from, to time.Time) ([]repository.HistoryBucketRow, error)
+}
+
+// AQIService xử lý ingestion: đồng bộ trạm + fetch reading + ghi cache, và API tra cứu AQI hiện tại / lịch sử.
 type AQIService struct {
 	waqi      *waqi.Client
-	stations  *repository.StationRepo
-	readings  *repository.AQIReadingRepo
+	stations  aqiStationRepository
+	readings  aqiReadingRepository
 	redis     *redis.Client
-	users     *UserSyncer
-	locations *repository.LocationRepo
+	users     aqiUserSyncer
+	locations aqiLocationReader
 	nowFunc   func() time.Time
 }
 
@@ -130,15 +173,24 @@ func NewAQIService(
 	users *UserSyncer,
 	locations *repository.LocationRepo,
 ) *AQIService {
-	return &AQIService{
-		waqi:      waqiClient,
-		stations:  stations,
-		readings:  readings,
-		redis:     rdb,
-		users:     users,
-		locations: locations,
-		nowFunc:   time.Now,
+	svc := &AQIService{
+		waqi:    waqiClient,
+		redis:   rdb,
+		nowFunc: time.Now,
 	}
+	if stations != nil {
+		svc.stations = stations
+	}
+	if readings != nil {
+		svc.readings = readings
+	}
+	if users != nil {
+		svc.users = users
+	}
+	if locations != nil {
+		svc.locations = locations
+	}
+	return svc
 }
 
 func (s *AQIService) SetNowFunc(f func() time.Time) {
@@ -277,34 +329,79 @@ func cacheKey(stationID string) string {
 	return "aqi:current:" + stationID
 }
 
-// GetCurrent lấy AQI hiện tại cho 1 vị trí của user (hoặc vị trí mặc định 'current').
-func (s *AQIService) GetCurrent(ctx context.Context, claims authpkg.Claims, locationID *string) (*CurrentAQIResult, error) {
+func (s *AQIService) resolveLocationAndNearestStation(
+	ctx context.Context,
+	claims authpkg.Claims,
+	locationID *string,
+) (*models.UserLocation, *repository.NearestStation, error) {
 	user, err := s.users.FindOrCreate(ctx, claims)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	var loc *models.UserLocation
 	if locationID != nil {
 		loc, err = s.locations.FindByIDAndUserID(ctx, *locationID, user.ID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrLocationNotFound
-		} else if err != nil {
-			return nil, err
-		}
 	} else {
 		loc, err = s.locations.FindByUserAndLabel(ctx, user.ID, "current")
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrLocationNotFound
-		} else if err != nil {
-			return nil, err
-		}
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil, ErrLocationNotFound
+	} else if err != nil {
+		return nil, nil, err
 	}
 
 	nearestStation, err := s.stations.FindNearestWithin(ctx, loc.Latitude, loc.Longitude, 20000)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNoStationCoverage
+		return nil, nil, ErrNoStationCoverage
 	} else if err != nil {
+		return nil, nil, err
+	}
+
+	return loc, nearestStation, nil
+}
+
+func toLocationAndStationDTO(loc *models.UserLocation, st *repository.NearestStation) (CurrentLocation, CurrentStation) {
+	var locCity *string
+	if loc.City.Valid {
+		c := loc.City.String
+		locCity = &c
+	}
+	var stationCity *string
+	if st.City.Valid {
+		c := st.City.String
+		stationCity = &c
+	}
+	return CurrentLocation{
+			ID:        loc.ID,
+			Label:     loc.Label,
+			Latitude:  loc.Latitude,
+			Longitude: loc.Longitude,
+			City:      locCity,
+		},
+		CurrentStation{
+			ID:        st.ID,
+			Name:      st.Name,
+			City:      stationCity,
+			DistanceM: st.DistanceM,
+		}
+}
+
+func parseHistoryRange(rangeStr string) (normalized, bucketInterval string, window time.Duration, err error) {
+	switch rangeStr {
+	case "", "7d":
+		return "7d", "6 hours", 7 * 24 * time.Hour, nil
+	case "30d":
+		return "30d", "1 day", 30 * 24 * time.Hour, nil
+	default:
+		return "", "", 0, ErrInvalidHistoryRange
+	}
+}
+
+// GetCurrent lấy AQI hiện tại cho 1 vị trí của user (hoặc vị trí mặc định 'current').
+func (s *AQIService) GetCurrent(ctx context.Context, claims authpkg.Claims, locationID *string) (*CurrentAQIResult, error) {
+	loc, nearestStation, err := s.resolveLocationAndNearestStation(ctx, claims, locationID)
+	if err != nil {
 		return nil, err
 	}
 
@@ -320,32 +417,11 @@ func (s *AQIService) GetCurrent(ctx context.Context, claims authpkg.Claims, loca
 
 	level := AQILevel(reading.AQI)
 	advice := AQIAdvice(level)
-
-	var locCity *string
-	if loc.City.Valid {
-		c := loc.City.String
-		locCity = &c
-	}
-	var stationCity *string
-	if nearestStation.City.Valid {
-		c := nearestStation.City.String
-		stationCity = &c
-	}
+	locDTO, stationDTO := toLocationAndStationDTO(loc, nearestStation)
 
 	return &CurrentAQIResult{
-		Location: CurrentLocation{
-			ID:        loc.ID,
-			Label:     loc.Label,
-			Latitude:  loc.Latitude,
-			Longitude: loc.Longitude,
-			City:      locCity,
-		},
-		Station: CurrentStation{
-			ID:        nearestStation.ID,
-			Name:      nearestStation.Name,
-			City:      stationCity,
-			DistanceM: nearestStation.DistanceM,
-		},
+		Location: locDTO,
+		Station:  stationDTO,
 		Reading: CurrentReading{
 			AQI:               reading.AQI,
 			Level:             level,
@@ -361,6 +437,50 @@ func (s *AQIService) GetCurrent(ctx context.Context, claims authpkg.Claims, loca
 			},
 		},
 		Advice: advice,
+	}, nil
+}
+
+// GetHistory lấy chuỗi lịch sử AQI gộp theo time_bucket ('6 hours' cho 7d, '1 day' cho 30d).
+// Khi trạm hợp lệ chưa có dữ liệu trong khoảng, trả points = [] (empty slice, không trả 404).
+func (s *AQIService) GetHistory(ctx context.Context, claims authpkg.Claims, locationID *string, rangeStr string) (*HistoryAQIResult, error) {
+	normalizedRange, bucketInterval, window, err := parseHistoryRange(rangeStr)
+	if err != nil {
+		return nil, err
+	}
+
+	loc, nearestStation, err := s.resolveLocationAndNearestStation(ctx, claims, locationID)
+	if err != nil {
+		return nil, err
+	}
+
+	to := s.now()
+	from := to.Add(-window)
+	rows, err := s.readings.GetHistoryBuckets(ctx, nearestStation.ID, bucketInterval, from, to)
+	if err != nil {
+		return nil, err
+	}
+
+	points := make([]HistoryPoint, 0, len(rows))
+	for _, row := range rows {
+		points = append(points, HistoryPoint{
+			BucketStart: row.BucketStart.UTC(),
+			AvgAQI:      row.AvgAQI,
+			MinAQI:      row.MinAQI,
+			MaxAQI:      row.MaxAQI,
+			Level:       AQILevel(row.AvgAQI),
+			SampleCount: row.SampleCount,
+		})
+	}
+
+	locDTO, stationDTO := toLocationAndStationDTO(loc, nearestStation)
+	return &HistoryAQIResult{
+		Location:       locDTO,
+		Station:        stationDTO,
+		Range:          normalizedRange,
+		BucketInterval: bucketInterval,
+		From:           from,
+		To:             to,
+		Points:         points,
 	}, nil
 }
 

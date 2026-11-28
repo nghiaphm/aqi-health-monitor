@@ -12,15 +12,16 @@ import (
 	"aqi-health-monitor/backend/internal/service"
 )
 
-type currentAQIService interface {
+type aqiService interface {
 	GetCurrent(ctx context.Context, claims authpkg.Claims, locationID *string) (*service.CurrentAQIResult, error)
+	GetHistory(ctx context.Context, claims authpkg.Claims, locationID *string, rangeStr string) (*service.HistoryAQIResult, error)
 }
 
 type AQIHandler struct {
-	svc currentAQIService
+	svc aqiService
 }
 
-func NewAQIHandler(svc currentAQIService) *AQIHandler {
+func NewAQIHandler(svc aqiService) *AQIHandler {
 	return &AQIHandler{svc: svc}
 }
 
@@ -32,36 +33,89 @@ func (h *AQIHandler) GetCurrent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var locationID *string
-	qLoc := strings.TrimSpace(r.URL.Query().Get("location_id"))
-	if qLoc != "" {
-		if _, err := uuid.Parse(qLoc); err != nil {
-			writeErrorWithDetails(w, http.StatusBadRequest, "VALIDATION_ERROR",
-				"Dữ liệu gửi lên không hợp lệ.",
-				[]fieldError{{Field: "location_id", Reason: "must be a valid UUID"}})
-			return
-		}
-		locationID = &qLoc
+	locationID, errField := parseOptionalLocationID(r.URL.Query().Get("location_id"))
+	if errField != nil {
+		writeErrorWithDetails(w, http.StatusBadRequest, "VALIDATION_ERROR",
+			"Dữ liệu gửi lên không hợp lệ.",
+			[]fieldError{*errField})
+		return
 	}
 
 	result, err := h.svc.GetCurrent(r.Context(), claims, locationID)
 	if err != nil {
-		switch {
-		case errors.Is(err, service.ErrLocationNotFound):
-			writeError(w, http.StatusNotFound, "LOCATION_NOT_FOUND", "Không tìm thấy vị trí yêu cầu hoặc bạn chưa lưu vị trí này.")
-		case errors.Is(err, service.ErrNoStationCoverage):
-			writeError(w, http.StatusNotFound, "NO_STATION_COVERAGE", "Không có trạm quan trắc nào hoạt động trong bán kính 20 km.")
-		case errors.Is(err, service.ErrNoData):
-			writeError(w, http.StatusNotFound, "NO_DATA", "Trạm quan trắc chưa có dữ liệu đo nào.")
-		case errors.Is(err, service.ErrDataStale):
-			writeError(w, http.StatusUnprocessableEntity, "DATA_STALE", "Dữ liệu đo đã quá cũ (hơn 3 giờ), không đủ tin cậy để hiển thị hiện tại.")
-		default:
-			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Lỗi hệ thống, vui lòng thử lại sau.")
-		}
+		writeAQIError(w, err)
 		return
 	}
 
 	writeJSON(w, http.StatusOK, toCurrentAQIResponse(result))
+}
+
+// GetHistory — GET /api/v1/aqi/history. Shape response khớp 100% API-CONTRACT.md mục 4.5.
+func (h *AQIHandler) GetHistory(w http.ResponseWriter, r *http.Request) {
+	claims, ok := authpkg.ClaimsFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Token không hợp lệ hoặc đã hết hạn.")
+		return
+	}
+
+	q := r.URL.Query()
+	var details []fieldError
+
+	rangeStr := strings.TrimSpace(q.Get("range"))
+	if rangeStr == "" {
+		rangeStr = "7d"
+	} else if rangeStr != "7d" && rangeStr != "30d" {
+		details = append(details, fieldError{Field: "range", Reason: "must be one of: 7d, 30d"})
+	}
+
+	locationID, locErr := parseOptionalLocationID(q.Get("location_id"))
+	if locErr != nil {
+		details = append(details, *locErr)
+	}
+
+	if len(details) > 0 {
+		writeErrorWithDetails(w, http.StatusBadRequest, "VALIDATION_ERROR",
+			"Dữ liệu gửi lên không hợp lệ.", details)
+		return
+	}
+
+	result, err := h.svc.GetHistory(r.Context(), claims, locationID, rangeStr)
+	if err != nil {
+		writeAQIError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, toHistoryAQIResponse(result))
+}
+
+func parseOptionalLocationID(raw string) (*string, *fieldError) {
+	qLoc := strings.TrimSpace(raw)
+	if qLoc == "" {
+		return nil, nil
+	}
+	if _, err := uuid.Parse(qLoc); err != nil {
+		return nil, &fieldError{Field: "location_id", Reason: "must be a valid UUID"}
+	}
+	return &qLoc, nil
+}
+
+func writeAQIError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, service.ErrInvalidHistoryRange):
+		writeErrorWithDetails(w, http.StatusBadRequest, "VALIDATION_ERROR",
+			"Dữ liệu gửi lên không hợp lệ.",
+			[]fieldError{{Field: "range", Reason: "must be one of: 7d, 30d"}})
+	case errors.Is(err, service.ErrLocationNotFound):
+		writeError(w, http.StatusNotFound, "LOCATION_NOT_FOUND", "Không tìm thấy vị trí yêu cầu hoặc bạn chưa lưu vị trí này.")
+	case errors.Is(err, service.ErrNoStationCoverage):
+		writeError(w, http.StatusNotFound, "NO_STATION_COVERAGE", "Không có trạm quan trắc nào hoạt động trong bán kính 20 km.")
+	case errors.Is(err, service.ErrNoData):
+		writeError(w, http.StatusNotFound, "NO_DATA", "Trạm quan trắc chưa có dữ liệu đo nào.")
+	case errors.Is(err, service.ErrDataStale):
+		writeError(w, http.StatusUnprocessableEntity, "DATA_STALE", "Dữ liệu đo đã quá cũ (hơn 3 giờ), không đủ tin cậy để hiển thị hiện tại.")
+	default:
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Lỗi hệ thống, vui lòng thử lại sau.")
+	}
 }
 
 // ---------- response DTO (khớp 100% API-CONTRACT.md mục 4.4) ----------
@@ -143,5 +197,58 @@ func toCurrentAQIResponse(res *service.CurrentAQIResult) currentAQIResponse {
 			Summary: res.Advice.Summary,
 			Actions: res.Advice.Actions,
 		},
+	}
+}
+
+type historyAQIResponse struct {
+	Location       currentAQILocationResponse `json:"location"`
+	Station        currentAQIStationResponse  `json:"station"`
+	Range          string                     `json:"range"`
+	BucketInterval string                     `json:"bucket_interval"`
+	From           string                     `json:"from"`
+	To             string                     `json:"to"`
+	Points         []historyAQIPointResponse  `json:"points"`
+}
+
+type historyAQIPointResponse struct {
+	BucketStart string `json:"bucket_start"`
+	AvgAQI      int    `json:"avg_aqi"`
+	MinAQI      int    `json:"min_aqi"`
+	MaxAQI      int    `json:"max_aqi"`
+	Level       string `json:"level"`
+	SampleCount int    `json:"sample_count"`
+}
+
+func toHistoryAQIResponse(res *service.HistoryAQIResult) historyAQIResponse {
+	points := make([]historyAQIPointResponse, 0, len(res.Points))
+	for _, pt := range res.Points {
+		points = append(points, historyAQIPointResponse{
+			BucketStart: formatUTC(pt.BucketStart),
+			AvgAQI:      pt.AvgAQI,
+			MinAQI:      pt.MinAQI,
+			MaxAQI:      pt.MaxAQI,
+			Level:       pt.Level,
+			SampleCount: pt.SampleCount,
+		})
+	}
+	return historyAQIResponse{
+		Location: currentAQILocationResponse{
+			ID:        res.Location.ID,
+			Label:     res.Location.Label,
+			Latitude:  res.Location.Latitude,
+			Longitude: res.Location.Longitude,
+			City:      res.Location.City,
+		},
+		Station: currentAQIStationResponse{
+			ID:        res.Station.ID,
+			Name:      res.Station.Name,
+			City:      res.Station.City,
+			DistanceM: res.Station.DistanceM,
+		},
+		Range:          res.Range,
+		BucketInterval: res.BucketInterval,
+		From:           formatUTC(res.From),
+		To:             formatUTC(res.To),
+		Points:         points,
 	}
 }
