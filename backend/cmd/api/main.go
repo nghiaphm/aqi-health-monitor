@@ -55,6 +55,7 @@ func run() error {
 	stationRepo := repository.NewStationRepo(db)
 	readingRepo := repository.NewAQIReadingRepo(db)
 	pushSubRepo := repository.NewPushSubscriptionRepo(db)
+	alertLogRepo := repository.NewAlertLogRepo(db)
 
 	syncer := service.NewUserSyncer(userRepo, profileRepo, thresholdRepo, locationRepo)
 	userHandler := handlerpkg.NewUserHandler(syncer)
@@ -72,6 +73,9 @@ func run() error {
 	pushSubSvc := service.NewPushSubscriptionService(syncer, pushSubRepo)
 	pushHandler := handlerpkg.NewPushHandler(pushSubSvc)
 
+	alertHistorySvc := service.NewAlertHistoryService(syncer, alertLogRepo)
+	alertHandler := handlerpkg.NewAlertHandler(alertHistorySvc)
+
 	mux := http.NewServeMux()
 	mux.Handle("GET /api/v1/me", mwpkg.Auth(verifier, http.HandlerFunc(userHandler.GetMe)))
 	mux.Handle("POST /api/v1/health-profile", mwpkg.Auth(verifier, http.HandlerFunc(healthProfileHandler.Upsert)))
@@ -80,6 +84,7 @@ func run() error {
 	mux.Handle("GET /api/v1/aqi/history", mwpkg.Auth(verifier, http.HandlerFunc(aqiHandler.GetHistory)))
 	mux.Handle("POST /api/v1/push-subscriptions", mwpkg.Auth(verifier, http.HandlerFunc(pushHandler.Upsert)))
 	mux.Handle("DELETE /api/v1/push-subscriptions", mwpkg.Auth(verifier, http.HandlerFunc(pushHandler.Deactivate)))
+	mux.Handle("GET /api/v1/alerts", mwpkg.Auth(verifier, http.HandlerFunc(alertHandler.List)))
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.AppPort,
