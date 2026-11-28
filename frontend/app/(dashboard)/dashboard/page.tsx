@@ -18,6 +18,7 @@ import {
   Compass,
   Wind,
   Home,
+  LineChart,
 } from "lucide-react";
 
 export default function DashboardPage() {
@@ -176,6 +177,13 @@ export default function DashboardPage() {
                 })}
               </div>
             )}
+
+            <Link href="/history">
+              <Button variant="outline" size="sm" className="h-8 gap-1.5">
+                <LineChart className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Lịch sử</span>
+              </Button>
+            </Link>
 
             <Button
               variant="outline"
