@@ -19,6 +19,7 @@ import {
   Wind,
   Home,
   LineChart,
+  Bell,
 } from "lucide-react";
 
 export default function DashboardPage() {
@@ -182,6 +183,13 @@ export default function DashboardPage() {
               <Button variant="outline" size="sm" className="h-8 gap-1.5">
                 <LineChart className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Lịch sử</span>
+              </Button>
+            </Link>
+
+            <Link href="/alerts">
+              <Button variant="outline" size="sm" className="h-8 gap-1.5">
+                <Bell className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Cảnh báo</span>
               </Button>
             </Link>
 
