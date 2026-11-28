@@ -113,11 +113,22 @@ type SyncStationsResult struct {
 
 // FetchReadingsResult là log tổng kết 1 lần fetch_readings.
 type FetchReadingsResult struct {
-	Total    int
-	Success  int
-	Skipped  int
-	Failed   int
-	Inserted int
+	Total         int
+	Success       int
+	Skipped       int
+	Failed        int
+	Inserted      int
+	AlertEnqueued int
+}
+
+// AlertCheckEnqueuer đẩy job check_alerts(station_id) sau khi có reading mới.
+type AlertCheckEnqueuer interface {
+	EnqueueCheckAlerts(ctx context.Context, stationID string) error
+}
+
+type aqiWAQIClient interface {
+	FetchStationsInBounds(ctx context.Context, lat1, lng1, lat2, lng2 float64) ([]waqi.BoundsStation, error)
+	FetchStationFeed(ctx context.Context, waqiStationID string) (*waqi.Feed, error)
 }
 
 // cachedReading là payload lưu Redis key aqi:current:{station_id} (cache-aside).
@@ -156,13 +167,14 @@ type aqiReadingRepository interface {
 
 // AQIService xử lý ingestion: đồng bộ trạm + fetch reading + ghi cache, và API tra cứu AQI hiện tại / lịch sử.
 type AQIService struct {
-	waqi      *waqi.Client
-	stations  aqiStationRepository
-	readings  aqiReadingRepository
-	redis     *redis.Client
-	users     aqiUserSyncer
-	locations aqiLocationReader
-	nowFunc   func() time.Time
+	waqi          aqiWAQIClient
+	stations      aqiStationRepository
+	readings      aqiReadingRepository
+	redis         *redis.Client
+	users         aqiUserSyncer
+	locations     aqiLocationReader
+	alertEnqueuer AlertCheckEnqueuer
+	nowFunc       func() time.Time
 }
 
 func NewAQIService(
@@ -174,9 +186,11 @@ func NewAQIService(
 	locations *repository.LocationRepo,
 ) *AQIService {
 	svc := &AQIService{
-		waqi:    waqiClient,
 		redis:   rdb,
 		nowFunc: time.Now,
+	}
+	if waqiClient != nil {
+		svc.waqi = waqiClient
 	}
 	if stations != nil {
 		svc.stations = stations
@@ -191,6 +205,11 @@ func NewAQIService(
 		svc.locations = locations
 	}
 	return svc
+}
+
+// SetAlertEnqueuer gắn enqueuer để FetchReadings kích hoạt check_alerts khi có reading mới.
+func (s *AQIService) SetAlertEnqueuer(e AlertCheckEnqueuer) {
+	s.alertEnqueuer = e
 }
 
 func (s *AQIService) SetNowFunc(f func() time.Time) {
@@ -293,6 +312,13 @@ func (s *AQIService) FetchReadings(ctx context.Context) (FetchReadingsResult, er
 		result.Success++
 		if inserted {
 			result.Inserted++
+			if s.alertEnqueuer != nil {
+				if err := s.alertEnqueuer.EnqueueCheckAlerts(ctx, st.ID); err != nil {
+					slog.Warn("fetch_readings: enqueue check_alerts failed", "station_id", st.ID, "error", err)
+				} else {
+					result.AlertEnqueued++
+				}
+			}
 		}
 	}
 
@@ -302,11 +328,15 @@ func (s *AQIService) FetchReadings(ctx context.Context) (FetchReadingsResult, er
 		"skipped", result.Skipped,
 		"failed", result.Failed,
 		"inserted", result.Inserted,
+		"alert_enqueued", result.AlertEnqueued,
 	)
 	return result, nil
 }
 
 func (s *AQIService) cacheReading(ctx context.Context, stationID string, rd models.AQIReading) error {
+	if s.redis == nil {
+		return nil
+	}
 	payload := cachedReading{
 		AQI:               rd.AQI,
 		PM25:              rd.PM25,
