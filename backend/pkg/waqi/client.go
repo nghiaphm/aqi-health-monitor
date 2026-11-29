@@ -5,6 +5,7 @@ package waqi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -184,14 +185,14 @@ func iaqiValue(m map[string]struct {
 	return &x
 }
 
-func (c *Client) getJSON(ctx context.Context, url string, dest any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+func (c *Client) getJSON(ctx context.Context, rawURL string, dest any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return fmt.Errorf("waqi request: %w", err)
+		return fmt.Errorf("waqi request: %w", sanitizeURLError(err))
 	}
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("waqi http: %w", err)
+		return fmt.Errorf("waqi http: %w", sanitizeURLError(err))
 	}
 	defer resp.Body.Close()
 
@@ -202,4 +203,22 @@ func (c *Client) getJSON(ctx context.Context, url string, dest any) error {
 		return fmt.Errorf("waqi decode: %w", err)
 	}
 	return nil
+}
+
+// sanitizeURLError ẩn query parameter nhạy cảm (như token) trong *url.Error trước khi trả về/ghi log.
+func sanitizeURLError(err error) error {
+	var uerr *url.Error
+	if !errors.As(err, &uerr) || uerr.URL == "" {
+		return err
+	}
+	parsed, parseErr := url.Parse(uerr.URL)
+	if parseErr != nil {
+		return &url.Error{Op: uerr.Op, URL: "[redacted]", Err: uerr.Err}
+	}
+	q := parsed.Query()
+	if q.Has("token") {
+		q.Set("token", "REDACTED")
+		parsed.RawQuery = q.Encode()
+	}
+	return &url.Error{Op: uerr.Op, URL: parsed.String(), Err: uerr.Err}
 }
