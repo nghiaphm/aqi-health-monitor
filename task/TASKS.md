@@ -29,9 +29,9 @@
 | 4 | UI/UX Design (Hi-fi) | ✅ Xong (rút gọn có chủ đích) | `DESIGN-DECISIONS.md` |
 | 5 | System & Database Architecture | ✅ Xong | `ARCHITECTURE.md`, `DATABASE_DESIGN.md`, `migrations/000001–000012` |
 | 6 | API & Integration Contract Design | ✅ Xong | `API-CONTRACT.md` = `docs/09-API_CONTRACT.md` |
-| 7 | Vertical Slice (Tracer Bullet) | ⬜ Chưa bắt đầu | — |
-| 8 | Continuous Implementation | ⬜ Chưa bắt đầu | — |
-| 9 | Integrated Security & Testing | ⬜ Chưa bắt đầu | — |
+| 7 | Vertical Slice (Tracer Bullet) | ✅ Xong | 4 endpoints, Ingestion worker, Next.js UI, S07-FG-01 passed |
+| 8 | Continuous Implementation | ✅ Xong | `S08-FG-01`–`S08-FG-04` passed + Frontend Redesign (`CHANGELOG.md`) |
+| 9 | Integrated Security & Testing | ✅ Xong | `S09-VG-01` APPROVED (`task/audit/S09-INTEGRATED-VERIFICATION-REPORT.md`) |
 | 10 | CI/CD & Deployment | 🔄 Một phần | `docker-compose.yml`, `Dockerfile` đã có; GitHub Actions chưa viết |
 | 11 | Observability & Monitoring | ⬜ Chưa bắt đầu | — |
 | 12 | Documentation, Release & Handoff | 🔄 Liên tục | Toàn bộ tài liệu — cập nhật song song |
