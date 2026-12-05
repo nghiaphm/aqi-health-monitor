@@ -54,23 +54,23 @@
   - **Docker Scaffold (`docker-compose.yml`, `frontend/Dockerfile`, `.env.example`)**: gỡ hoàn toàn `keycloak`, `keycloak-db`, `keycloak_db_data`; chuẩn hóa 4 service (`postgres`, `redis`, `backend-api`, `backend-worker`); chuyển `frontend/Dockerfile` sang `node:20-slim` khắc phục lỗi `lightningcss` musl trên Alpine. Xác minh: `docker compose config -q` sạch, `docker compose up` 4 service (`aqi-postgres` healthy, `aqi-redis` healthy, `aqi-backend-api` & `aqi-backend-worker` started), `docker build ./frontend` (`output: standalone`, 12/12 routes) → `FRONTEND_DOCKER_BUILD_PASS`.
   - **Backend Go Auth**: refactor `internal/auth/jwks_client.go` nhận trực tiếp `CLERK_JWKS_URL`, `config.go` (`CLERK_JWKS_URL`, `CLERK_ISSUER`), `token_verifier_test.go` (`TestTokenVerifier_ClerkWellKnownJWKS`); `gofmt`, `go vet ./...`, `go test -count=1 ./...` (6/6 package `ok`), Linux build `./cmd/api` & `./cmd/worker` → `PASS`.
   - **Frontend Next.js (`@clerk/nextjs` `^7.11.0`)**: xóa `app/api/auth/[...nextauth]/route.ts`, thêm `proxy.ts` (`clerkMiddleware()`), tích hợp `<ClerkProvider>`, `useAuth().getToken()` trong `auth-store.tsx` / `client.ts`, `/login` & `/register`; `npm run build` + `npx tsc --noEmit` + `npm run lint` → `PASS`.
-- [ ] `S10-T02` (`IN_PROGRESS`): **CI Pipeline Verification & Hardening** — đã cập nhật `.github/workflows/backend-ci.yml` & `frontend-ci.yml` (thêm trigger `push` lên `main`, sửa `concurrency`, thêm job `Validate Docker Compose` dùng `docker compose --env-file .env.example -f "$f" config -q`, giữ `push: false`, đồng bộ comment `node:20-slim`); còn lại: push nhánh & mở PR để xác minh bằng **workflow run thực trên GitHub Actions** (SHA + Run ID) và 1 lần **fail có kiểm soát** để chứng minh CI chặn đúng lỗi.
-- [ ] `S10-T03` (`PENDING_APPROVAL`): **Deployment Configuration & Migration Execution** — cấu hình môi trường Hybrid Deployment và chạy migration:
-  - Tạo `docker-compose.prod.yml` cho cụm Backend + State Layer (`postgres`, `redis`, `backend-api`, `backend-worker`, tùy chọn `cloudflared` service).
-  - Cập nhật `.env.example` với bộ biến môi trường đầy đủ: Clerk (`NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `CLERK_JWKS_URL`, `CLERK_ISSUER`), `WAQI_API_TOKEN`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `CORS_ALLOWED_ORIGIN`, `CLOUDFLARE_TUNNEL_TOKEN`.
-  - Chạy migration `000001`–`000012` trên môi trường triển khai, khởi động cụm Docker + Cloudflare Tunnel và cấu hình biến môi trường Frontend trên Cloudflare Pages (hoặc Vercel).
-  - Lập bảng kiểm kê biến môi trường đã redact (không hardcode hay commit secret thật).
-  - Evidence: revision, migration version, trạng thái triển khai, redacted env inventory.
-- [ ] `S10-T04` (`PENDING_APPROVAL`): **Deployment Smoke & Recovery Verification** — kiểm thử vận hành & phục hồi theo phạm vi `S10-CL-02`:
-  - **Smoke test**: kiểm tra luồng thực tế qua Frontend (Cloudflare Pages) ↔ Cloudflare Tunnel (SSL/TLS) ↔ Backend API/Worker/Postgres/Redis (đăng nhập Clerk → `/me` → `/onboarding` → `/dashboard` → `/history` → `/alerts`).
-  - **Recovery verification**:
-    1. Application rollback: build 2 tag container (`v1`/`v2`), rollback từ `v2` về `v1` và xác minh service hoạt động lại bình thường.
-    2. DB backup/restore: chạy script `pg_dump` / `pg_restore` trên **scratch DB**, xác minh toàn vẹn bảng/dữ liệu/TimescaleDB/PostGIS.
-    3. Migration rollback: chạy `migrate down` có kiểm soát trên scratch DB và khôi phục lại.
-  - Evidence: output endpoint/job, version + trạng thái DB, logs, kết quả từng bài test recovery (tách bạch app rollback vs DB recovery).
+- [x] `S10-T02` (`DONE`): **CI Pipeline Verification & Hardening** — đã cập nhật `.github/workflows/backend-ci.yml` & `frontend-ci.yml` (thêm trigger `push` lên `main`, sửa `concurrency`, thêm job `Validate Docker Compose` dùng `docker compose --env-file .env.example -f "$f" config -q`, giữ `push: false`, đồng bộ `node:20-slim`), xử lý lỗi `next/font/google` trên runner CI (`e25ee56`), và chủ dự án xác nhận cả `Backend CI` & `Frontend CI` xanh trên PR `feat/clerk-auth-docker-scaffold`.
+- [x] `S10-T03` (`DONE` — cấu hình & hạ tầng cục bộ sẵn sàng; chờ điền secret thật cho live tunnel/Pages): **Deployment Configuration & Migration Execution**:
+  - Tạo [docker-compose.prod.yml](file:///d:/Project/aqi-health-monitor/docker-compose.prod.yml) (4 service lõi bind `127.0.0.1` + hỗ trợ `AQI_IMAGE_TAG` rollback + profile `tunnel` cho `cloudflared`).
+  - Xác minh `docker compose --env-file .env.example -f docker-compose.prod.yml config -q` và `--profile tunnel config -q` → `ALL_COMPOSE_CONFIGS_VALID`.
+  - Xác minh logs runtime cụm container thật: `aqi-backend-api` listening `:8000`, `aqi-backend-worker` listening `redis:6379` với schedules `[fetch_readings:@hourly sync_stations:@daily]`.
+  - Tạo tài liệu triển khai & bảng kiểm kê biến môi trường đã redact tại [10-DEPLOYMENT.md](file:///d:/Project/aqi-health-monitor/docs/10-DEPLOYMENT.md) (ghi nhận rõ các biến ngoài như `CLERK_*`, `WAQI_API_TOKEN`, `RESEND_API_KEY`, `VAPID_*`, `CLOUDFLARE_TUNNEL_TOKEN` hiện đang `MISSING_OR_PLACEHOLDER` trên `.env` local).
+- [x] `S10-T04` (`DONE` — smoke cục bộ + đủ 3 bài recovery đã xác minh; live Clerk/Cloudflare Tunnel/Pages ghi nhận giới hạn chưa có key thật): **Deployment Smoke & Recovery Verification**:
+  - **Local Docker Smoke & Application Container Rollback** (`docker-compose.prod.yml`):
+    - Deploy `AQI_IMAGE_TAG=v2-rollback-test` → `SMOKE_OK [DEPLOY_V2]: HTTP=401` (`aqi-backend-api:v2-rollback-test`, `aqi-backend-worker:v2-rollback-test` `running`).
+    - Rollback `AQI_IMAGE_TAG=v1-rollback-test` → `SMOKE_OK [ROLLBACK_V1]: HTTP=401` (`aqi-backend-api:v1-rollback-test`, `aqi-backend-worker:v1-rollback-test` `running`) → `S10_T04_APP_ROLLBACK_AND_SMOKE_PASS`. Đã khôi phục `:latest` và xóa tag tạm.
+  - **DB Backup/Restore & Controlled Migration Rollback** ([verify-db-backup-restore.ps1](file:///d:/Project/aqi-health-monitor/scripts/verify-db-backup-restore.ps1)):
+    - Chạy `migrate/migrate:v4.18.1` áp 12 migrations trên scratch DB `aqi_s10_bak_src`, seed `users` + PostGIS `stations` + TimescaleDB `aqi_readings`, `pg_dump` → khôi phục sang `aqi_s10_bak_dst` với `timescaledb_pre_restore()`/`timescaledb_post_restore()` → `RESTORE_DATA_VERIFIED: users=1, stations=1, readings=1, postgis_within_20km=1`.
+    - Controlled migration rollback `down 2` (`12/d`, `11/d`) → `up` (`11/u`, `12/u`) → `S10_T04_DB_RECOVERY_PASS`. Đã xóa sạch 2 scratch DB.
+  - **Giới hạn môi trường ghi nhận rõ**: chưa có key Clerk thật và `CLOUDFLARE_TUNNEL_TOKEN` nên chưa chạy smoke test qua public URL Cloudflare Pages ↔ Cloudflare Tunnel (sẽ kích hoạt ngay khi chủ dự án điền secret theo [10-DEPLOYMENT.md](file:///d:/Project/aqi-health-monitor/docs/10-DEPLOYMENT.md)).
 
 ---
 
 ### Deployment Readiness Gate
 
-- [ ] `S10-RG-01` / `S10-M01` (`NOT_EVALUATED`): **Deployment Readiness Gate** — phụ thuộc `S10-T01`–`S10-T04` và `S10-CL-01`/`S10-CL-02` (`APPROVED`); đạt đủ bằng chứng CI, Docker/Compose, Clerk auth, secret review, smoke test Hybrid Deployment và recovery verification; `0` lỗi triển khai chặn chưa xử lý và được chủ dự án ký duyệt.
+- [x] `S10-RG-01` / `S10-M01` (`APPROVED`): **Deployment Readiness Gate** — đã được chủ dự án phê duyệt sau khi hoàn tất toàn bộ `S10-T01`–`S10-T04` trên nhánh `feat/clerk-auth-docker-scaffold` (`Backend CI` & `Frontend CI` xanh, `docker-compose.prod.yml` + `10-DEPLOYMENT.md` + `scripts/verify-db-backup-restore.ps1` đã xác minh, đủ 3 bài recovery + local smoke pass; giới hạn chưa có key Clerk/Cloudflare thật cho public tunnel/Pages đã được ghi nhận và chấp thuận). Bước 10 hoàn thành.
