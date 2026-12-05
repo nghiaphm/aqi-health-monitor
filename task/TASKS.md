@@ -32,7 +32,7 @@
 | 7 | Vertical Slice (Tracer Bullet) | ✅ Xong | 4 endpoints, Ingestion worker, Next.js UI, S07-FG-01 passed |
 | 8 | Continuous Implementation | ✅ Xong | `S08-FG-01`–`S08-FG-04` passed + Frontend Redesign (`CHANGELOG.md`) |
 | 9 | Integrated Security & Testing | ✅ Xong | `S09-VG-01` APPROVED (`task/audit/S09-INTEGRATED-VERIFICATION-REPORT.md`) |
-| 10 | CI/CD & Deployment | 🔄 Một phần | `docker-compose.yml`, `Dockerfile`, `.github/workflows/{backend,frontend}-ci.yml` đã có (CI đã chạy trên PR); CD/target triển khai chưa có — xem `CURRENT-TASK.md` |
+| 10 | CI/CD & Deployment | ✅ Xong | `S10-RG-01` APPROVED (`docs/10-DEPLOYMENT.md`, `docker-compose.prod.yml`, `scripts/verify-db-backup-restore.ps1`) |
 | 11 | Observability & Monitoring | ⬜ Chưa bắt đầu | — |
 | 12 | Documentation, Release & Handoff | 🔄 Liên tục | Toàn bộ tài liệu — cập nhật song song |
 
@@ -41,12 +41,12 @@
 | Hạng mục | Trạng thái | Ghi chú |
 | --- | --- | --- |
 | Repo GitHub | ✅ Đã tạo, đã push scaffold | `chore/initial-project-scaffold` |
-| `docker-compose.yml` | ✅ Đã viết | postgres, redis, keycloak+db, backend-api, backend-worker, frontend |
-| `Dockerfile` backend/frontend | ✅ Đã viết | Backend multi-stage (`api`/`worker`); frontend cần `output: "standalone"` |
-| Migration DB | ✅ `000001` → `000012` đã viết | Đã chạy thử `migrate up` đủ 12 file trên scratch Postgres (Mục 2/3) |
-| Keycloak Realm/Client | ⚠️ Chưa xác nhận | Cần confirm trước khi code `auth_middleware.go` |
-| GitHub Actions CI | ✅ Đã viết | `backend-ci.yml` (lint → test → build → docker build `api`/`worker`), `frontend-ci.yml` (lint/tsc/build → docker build); build image `push: false` |
-| GitHub Actions CD (deploy) | ❌ Chưa có | Thuộc Bước 10, phụ thuộc `S10-CL-01` (target triển khai) |
+| `docker-compose.yml` & `docker-compose.prod.yml` | ✅ Đã hoàn thiện | 4 service lõi (`postgres`, `redis`, `backend-api`, `backend-worker`) + profile `tunnel` (`cloudflared`), đã gỡ Keycloak |
+| `Dockerfile` backend/frontend | ✅ Đã xác minh | Backend multi-stage (`api`/`worker`); frontend `node:20-slim` + `output: "standalone"` đã build pass |
+| Migration DB | ✅ `000001` → `000012` đã xác minh | Đã test `up → down → up`, `pg_dump`/restore TimescaleDB+PostGIS, và `migrate down 2 → up` |
+| Auth Provider (Clerk) | ✅ Đã chuyển đổi code | Thay thế Keycloak bằng Clerk (`@clerk/nextjs` + `CLERK_JWKS_URL`); chờ điền key thật khi mở public |
+| GitHub Actions CI | ✅ Đã xác minh | `backend-ci.yml` (+ `Validate Docker Compose`), `frontend-ci.yml`, trigger `pull_request` & `push` lên `main` (`push: false`) |
+| Hybrid Deployment (Pages + Tunnel) | ✅ Sẵn sàng cấu hình | Hướng dẫn & redacted env inventory tại `docs/10-DEPLOYMENT.md`; chờ key Clerk & `CLOUDFLARE_TUNNEL_TOKEN` thật |
 
 ## 3. Rủi ro / câu hỏi mở
 
@@ -54,6 +54,5 @@
 
 | Vấn đề | Cần làm gì |
 | --- | --- |
-| Chưa xác nhận Keycloak Realm/Client đã tạo | Kiểm tra Admin Console (`localhost:8080`) trước khi code auth |
 | Bán kính 20km, cooldown 6h là giả định chưa kiểm chứng | Sau khi `sync_stations` chạy lần đầu, đối chiếu mật độ trạm thực tế |
 | Ma trận threshold là suy luận đơn giản hóa, không phải số liệu y tế chính thức | Ghi rõ trong README/portfolio, tránh trình bày như khuyến nghị y khoa |

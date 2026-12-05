@@ -1,0 +1,123 @@
+# Production / Self-Hosted Backend & State Layer Stack (S10-CL-01 Hybrid Deployment)
+# - Chạy 4 service lõi: docker compose -f docker-compose.prod.yml up -d
+# - Chạy kèm Cloudflare Tunnel: docker compose -f docker-compose.prod.yml --profile tunnel up -d
+# - Rollback image tag (S10-CL-02): đặt AQI_IMAGE_TAG=<tag-cũ> rồi chạy lại up -d --no-build
+
+services:
+  postgres:
+    image: timescale/timescaledb-ha:pg16
+    container_name: aqi-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - aqi-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: aqi-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - aqi-network
+
+  backend-api:
+    image: aqi-health-monitor-backend-api:${AQI_IMAGE_TAG:-latest}
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: api
+    container_name: aqi-backend-api
+    restart: unless-stopped
+    environment:
+      APP_PORT: ${APP_PORT:-8000}
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: ${DB_NAME}
+      REDIS_ADDR: redis:6379
+      CLERK_JWKS_URL: ${CLERK_JWKS_URL:-}
+      CLERK_ISSUER: ${CLERK_ISSUER:-}
+      CORS_ALLOWED_ORIGIN: ${CORS_ALLOWED_ORIGIN:-http://localhost:3000}
+      WAQI_API_TOKEN: ${WAQI_API_TOKEN:-}
+      WAQI_BASE_URL: ${WAQI_BASE_URL:-https://api.waqi.info}
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - aqi-network
+
+  backend-worker:
+    image: aqi-health-monitor-backend-worker:${AQI_IMAGE_TAG:-latest}
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: worker
+    container_name: aqi-backend-worker
+    restart: unless-stopped
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: ${DB_NAME}
+      REDIS_ADDR: redis:6379
+      WAQI_API_TOKEN: ${WAQI_API_TOKEN:-}
+      WAQI_BASE_URL: ${WAQI_BASE_URL:-https://api.waqi.info}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_FROM_EMAIL: ${RESEND_FROM_EMAIL:-AQI Health Monitor <onboarding@resend.dev>}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:alerts@aqi-health-monitor.local}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - aqi-network
+
+  # Cloudflare Tunnel: expose http://backend-api:8000 ra Internet kèm SSL/TLS tự động
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: aqi-cloudflared
+    restart: unless-stopped
+    profiles: ["tunnel"]
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      - backend-api
+    networks:
+      - aqi-network
+
+networks:
+  aqi-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
