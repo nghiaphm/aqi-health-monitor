@@ -24,11 +24,15 @@ func (v *TokenVerifier) VerifyAccessToken(ctx context.Context, rawToken string) 
 		return nil, fmt.Errorf("load keys: %w", err)
 	}
 
-	token, err := jwt.Parse([]byte(rawToken),
+	parseOpts := []jwt.ParseOption{
 		jwt.WithKeySet(set),
 		jwt.WithValidate(true),
-		jwt.WithIssuer(v.issuer),
-	)
+	}
+	if v.issuer != "" {
+		parseOpts = append(parseOpts, jwt.WithIssuer(v.issuer))
+	}
+
+	token, err := jwt.Parse([]byte(rawToken), parseOpts...)
 	if err != nil {
 		return nil, fmt.Errorf("verify token: %w", err)
 	}

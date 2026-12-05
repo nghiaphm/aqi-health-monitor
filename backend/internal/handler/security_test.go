@@ -61,7 +61,7 @@ func newSecTestOIDC(t *testing.T) *secTestOIDC {
 	}))
 	issuer = srv.URL + "/realms/s09-sec"
 
-	jwksClient := authpkg.NewJWKSClient(issuer)
+	jwksClient := authpkg.NewJWKSClient(issuer + "/protocol/openid-connect/certs")
 	verifier := authpkg.NewTokenVerifier(issuer, jwksClient)
 
 	return &secTestOIDC{

@@ -217,7 +217,7 @@ func TestCrossFeature_E2E_AllJourneys(t *testing.T) {
 	}
 
 	// Build HTTP API server
-	verifier := authpkg.NewTokenVerifier(issuer, authpkg.NewJWKSClient(issuer))
+	verifier := authpkg.NewTokenVerifier(issuer, authpkg.NewJWKSClient(issuer+"/protocol/openid-connect/certs"))
 	userH := handler.NewUserHandler(syncer)
 	hpH := handler.NewHealthProfileHandler(healthSvc)
 	locH := handler.NewLocationHandler(locSvc)

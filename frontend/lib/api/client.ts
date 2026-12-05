@@ -18,6 +18,13 @@ const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
 
 let devAuthToken: string | null = null;
+let dynamicTokenProvider: (() => Promise<string | null>) | null = null;
+
+export function registerTokenProvider(
+  provider: (() => Promise<string | null>) | null
+) {
+  dynamicTokenProvider = provider;
+}
 
 export function setAuthToken(token: string | null) {
   devAuthToken = token;
@@ -52,9 +59,17 @@ export async function apiClient<T>(
     headers.set("Content-Type", "application/json");
   }
 
-  const token = getAuthToken();
-  if (token && !headers.has("Authorization")) {
-    headers.set("Authorization", `Bearer ${token}`);
+  if (!headers.has("Authorization")) {
+    let token: string | null = null;
+    if (dynamicTokenProvider) {
+      token = await dynamicTokenProvider();
+    }
+    if (!token) {
+      token = getAuthToken();
+    }
+    if (token) {
+      headers.set("Authorization", `Bearer ${token}`);
+    }
   }
 
   const res = await fetch(url, {

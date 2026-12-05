@@ -1,22 +1,27 @@
 name: Frontend CI
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - ".github/workflows/frontend-ci.yml"
   pull_request:
     branches: [main]
     paths:
       - "frontend/**"
       - ".github/workflows/frontend-ci.yml"
 
-# Huỷ run cũ khi PR có commit mới — tiết kiệm phút runner.
+# Huỷ run cũ khi PR có commit mới (không huỷ run push trên main).
 concurrency:
-  group: frontend-ci-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: frontend-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 env:
-  # Cùng major version với frontend/Dockerfile (node:20-alpine); Next.js 16 yêu cầu >= 20.9.
+  # Cùng major version với frontend/Dockerfile (node:20-slim); Next.js 16 yêu cầu >= 20.9.
   NODE_VERSION: "20"
   NEXT_TELEMETRY_DISABLED: "1"
 

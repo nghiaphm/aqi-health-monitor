@@ -13,20 +13,20 @@ import (
 
 const jwksCacheTTL = 15 * time.Minute
 
-// JWKSClient fetch + cache bộ khóa công khai từ Keycloak
-// (endpoint: {issuer}/protocol/openid-connect/certs).
+// JWKSClient fetch + cache bộ khóa công khai RS256 từ URL JWKS
+// (ví dụ Clerk: https://<clerk-domain>/.well-known/jwks.json).
 type JWKSClient struct {
 	mu        sync.Mutex
 	client    *http.Client
-	certsURL  string
+	jwksURL   string
 	cachedSet jwk.Set
 	cachedAt  time.Time
 }
 
-func NewJWKSClient(issuer string) *JWKSClient {
+func NewJWKSClient(jwksURL string) *JWKSClient {
 	return &JWKSClient{
-		client:   &http.Client{Timeout: 10 * time.Second},
-		certsURL: issuer + "/protocol/openid-connect/certs",
+		client:  &http.Client{Timeout: 10 * time.Second},
+		jwksURL: jwksURL,
 	}
 }
 
@@ -39,7 +39,7 @@ func (c *JWKSClient) KeySet(ctx context.Context) (jwk.Set, error) {
 		return c.cachedSet, nil
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.certsURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.jwksURL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("build jwks request: %w", err)
 	}

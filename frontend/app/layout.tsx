@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { ClerkProvider } from "@clerk/nextjs";
 import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "@/store/auth-store";
@@ -28,7 +29,8 @@ export default function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  return (
+  const hasClerkKey = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
+  const content = (
     <html
       lang="vi"
       className={`${plusJakartaSans.variable} ${jetBrainsMono.variable} h-full antialiased`}
@@ -44,4 +46,9 @@ export default function RootLayout({
       </body>
     </html>
   );
+
+  if (hasClerkKey) {
+    return <ClerkProvider>{content}</ClerkProvider>;
+  }
+  return content;
 }
