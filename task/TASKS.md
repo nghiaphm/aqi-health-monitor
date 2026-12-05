@@ -32,7 +32,7 @@
 | 7 | Vertical Slice (Tracer Bullet) | ✅ Xong | 4 endpoints, Ingestion worker, Next.js UI, S07-FG-01 passed |
 | 8 | Continuous Implementation | ✅ Xong | `S08-FG-01`–`S08-FG-04` passed + Frontend Redesign (`CHANGELOG.md`) |
 | 9 | Integrated Security & Testing | ✅ Xong | `S09-VG-01` APPROVED (`task/audit/S09-INTEGRATED-VERIFICATION-REPORT.md`) |
-| 10 | CI/CD & Deployment | 🔄 Một phần | `docker-compose.yml`, `Dockerfile` đã có; GitHub Actions chưa viết |
+| 10 | CI/CD & Deployment | 🔄 Một phần | `docker-compose.yml`, `Dockerfile`, `.github/workflows/{backend,frontend}-ci.yml` đã có (CI đã chạy trên PR); CD/target triển khai chưa có — xem `CURRENT-TASK.md` |
 | 11 | Observability & Monitoring | ⬜ Chưa bắt đầu | — |
 | 12 | Documentation, Release & Handoff | 🔄 Liên tục | Toàn bộ tài liệu — cập nhật song song |
 
@@ -45,7 +45,8 @@
 | `Dockerfile` backend/frontend | ✅ Đã viết | Backend multi-stage (`api`/`worker`); frontend cần `output: "standalone"` |
 | Migration DB | ✅ `000001` → `000012` đã viết | Đã chạy thử `migrate up` đủ 12 file trên scratch Postgres (Mục 2/3) |
 | Keycloak Realm/Client | ⚠️ Chưa xác nhận | Cần confirm trước khi code `auth_middleware.go` |
-| GitHub Actions CI/CD | ❌ Chưa viết | Thuộc Bước 10, chưa tới lúc |
+| GitHub Actions CI | ✅ Đã viết | `backend-ci.yml` (lint → test → build → docker build `api`/`worker`), `frontend-ci.yml` (lint/tsc/build → docker build); build image `push: false` |
+| GitHub Actions CD (deploy) | ❌ Chưa có | Thuộc Bước 10, phụ thuộc `S10-CL-01` (target triển khai) |
 
 ## 3. Rủi ro / câu hỏi mở
 

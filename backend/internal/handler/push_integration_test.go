@@ -65,7 +65,7 @@ func TestPushSubscriptionsIntegration_EndToEndDB(t *testing.T) {
 	defer jwksSrv.Close()
 
 	issuer := jwksSrv.URL
-	jwksClient := authpkg.NewJWKSClient(issuer)
+	jwksClient := authpkg.NewJWKSClient(issuer + "/protocol/openid-connect/certs")
 	verifier := authpkg.NewTokenVerifier(issuer, jwksClient)
 
 	privJWK, err := jwk.FromRaw(privKey)

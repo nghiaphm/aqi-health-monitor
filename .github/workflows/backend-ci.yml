@@ -1,16 +1,23 @@
 name: Backend CI
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "docker-compose*.yml"
+      - ".github/workflows/backend-ci.yml"
   pull_request:
     branches: [main]
     paths:
       - "backend/**"
+      - "docker-compose*.yml"
       - ".github/workflows/backend-ci.yml"
 
-# Huỷ run cũ khi PR có commit mới — tiết kiệm phút runner.
+# Huỷ run cũ khi PR có commit mới (không huỷ run push trên main).
 concurrency:
-  group: backend-ci-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: backend-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -138,3 +145,21 @@ jobs:
           tags: aqi-health-monitor-${{ matrix.target }}:ci
           cache-from: type=gha,scope=backend-${{ matrix.target }}
           cache-to: type=gha,mode=max,scope=backend-${{ matrix.target }}
+
+  # ──────────────────────────────────────────────
+  # 5. Xác nhận cú pháp docker-compose*.yml hợp lệ
+  # ──────────────────────────────────────────────
+  compose:
+    name: Validate Docker Compose
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate docker-compose files
+        working-directory: .
+        run: |
+          for f in docker-compose*.yml; do
+            echo "Validating $f ..."
+            docker compose --env-file .env.example -f "$f" config -q
+          done

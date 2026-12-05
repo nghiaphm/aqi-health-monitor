@@ -45,8 +45,8 @@ func run() error {
 	}
 	defer rdb.Close()
 
-	jwks := authpkg.NewJWKSClient(cfg.KeycloakIssuer)
-	verifier := authpkg.NewTokenVerifier(cfg.KeycloakIssuer, jwks)
+	jwks := authpkg.NewJWKSClient(cfg.ClerkJWKSURL)
+	verifier := authpkg.NewTokenVerifier(cfg.ClerkIssuer, jwks)
 
 	userRepo := repository.NewUserRepo(db)
 	profileRepo := repository.NewHealthProfileRepo(db)
@@ -92,6 +92,6 @@ func run() error {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
-	log.Printf("api listening on :%s (issuer %s)", cfg.AppPort, cfg.KeycloakIssuer)
+	log.Printf("api listening on :%s (jwks %s, issuer %s)", cfg.AppPort, cfg.ClerkJWKSURL, cfg.ClerkIssuer)
 	return srv.ListenAndServe()
 }

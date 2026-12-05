@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { SignIn } from "@clerk/nextjs";
 import { AlertCircle, Wind } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,7 +14,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { useAuth } from "@/store/auth-store";
+import { isClerkEnabled, useAuth } from "@/store/auth-store";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -21,6 +22,32 @@ export default function LoginPage() {
   const [tokenInput, setTokenInput] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+
+  if (isClerkEnabled) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center p-4 bg-background gap-4">
+        <div className="flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-xl bg-primary text-primary-foreground flex items-center justify-center shadow-xs">
+            <Wind className="w-4 h-4" />
+          </div>
+          <span className="text-base font-bold tracking-tight">
+            AQI Health Monitor
+          </span>
+        </div>
+        <SignIn
+          routing="hash"
+          fallbackRedirectUrl="/dashboard"
+          signUpUrl="/register"
+        />
+        <Link
+          href="/"
+          className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+        >
+          Về trang chủ
+        </Link>
+      </div>
+    );
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -56,7 +83,8 @@ export default function LoginPage() {
             Đăng nhập AQI Health Monitor
           </CardTitle>
           <CardDescription className="text-xs leading-relaxed">
-            Nhập Bearer Token để xác thực và đồng bộ hồ sơ sức khỏe của bạn.
+            Chế độ Dev/Test (chưa cấu hình Clerk): nhập Bearer Token để xác thực
+            và đồng bộ hồ sơ sức khỏe của bạn.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -72,7 +100,10 @@ export default function LoginPage() {
             ) : null}
 
             <div className="space-y-1.5">
-              <label htmlFor="jwt-token-input" className="text-xs font-semibold block">
+              <label
+                htmlFor="jwt-token-input"
+                className="text-xs font-semibold block"
+              >
                 JWT Bearer Token
               </label>
               <Input
@@ -80,24 +111,25 @@ export default function LoginPage() {
                 value={tokenInput}
                 onChange={(e) => setTokenInput(e.target.value)}
                 placeholder="eyJhbGciOiJSUzI1NiIs..."
+                className="font-mono text-xs h-11"
                 autoComplete="off"
-                className="text-xs h-10 font-mono"
               />
-              <p className="text-[11px] text-muted-foreground leading-relaxed">
-                Sử dụng access token hợp lệ được cấp từ Keycloak hoặc môi trường kiểm thử OIDC.
-              </p>
             </div>
 
-            <Button type="submit" disabled={isLoading} className="w-full h-11 text-sm font-semibold">
+            <Button
+              type="submit"
+              className="w-full h-11 text-sm font-semibold"
+              disabled={isLoading}
+            >
               {isLoading ? "Đang xác thực..." : "Xác nhận & Đăng nhập"}
             </Button>
 
-            <div className="flex items-center justify-between pt-2 text-xs text-muted-foreground">
-              <Link href="/" className="hover:text-foreground transition-colors">
+            <div className="text-center pt-1">
+              <Link
+                href="/"
+                className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+              >
                 Về trang chủ
-              </Link>
-              <Link href="/register" className="hover:text-foreground transition-colors">
-                Chưa có tài khoản?
               </Link>
             </div>
           </form>

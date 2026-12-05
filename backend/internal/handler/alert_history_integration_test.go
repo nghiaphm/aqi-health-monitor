@@ -148,7 +148,7 @@ func TestAlertHistory_HTTP_DBIntegration(t *testing.T) {
 	alertSvc := service.NewAlertHistoryService(syncer, alertLogRepo)
 	alertHandler := handler.NewAlertHandler(alertSvc)
 
-	verifier := authpkg.NewTokenVerifier(issuer, authpkg.NewJWKSClient(issuer))
+	verifier := authpkg.NewTokenVerifier(issuer, authpkg.NewJWKSClient(issuer+"/protocol/openid-connect/certs"))
 	mux := http.NewServeMux()
 	mux.Handle("GET /api/v1/alerts", mwpkg.Auth(verifier, http.HandlerFunc(alertHandler.List)))
 	srv := httptest.NewServer(mwpkg.CORS("http://localhost:3000", mux))

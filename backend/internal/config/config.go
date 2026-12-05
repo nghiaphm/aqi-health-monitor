@@ -1,6 +1,9 @@
 package config
 
-import "os"
+import (
+	"os"
+	"strings"
+)
 
 // Config đọc cấu hình từ environment (do docker-compose/.env cung cấp).
 type Config struct {
@@ -10,7 +13,8 @@ type Config struct {
 	DBUser            string
 	DBPassword        string
 	DBName            string
-	KeycloakIssuer    string
+	ClerkJWKSURL      string
+	ClerkIssuer       string
 	RedisAddr         string
 	WAQIToken         string
 	WAQIBaseURL       string
@@ -25,6 +29,11 @@ type Config struct {
 
 func Load() Config {
 	redisAddr := env("REDIS_ADDR", env("REDIS_HOST", "localhost")+":"+env("REDIS_PORT", "6379"))
+	clerkJWKSURL := strings.TrimSpace(os.Getenv("CLERK_JWKS_URL"))
+	clerkIssuer := strings.TrimSpace(os.Getenv("CLERK_ISSUER"))
+	if clerkIssuer == "" && clerkJWKSURL != "" {
+		clerkIssuer = strings.TrimSuffix(clerkJWKSURL, "/.well-known/jwks.json")
+	}
 	return Config{
 		AppPort:           env("APP_PORT", "8000"),
 		DBHost:            env("DB_HOST", "localhost"),
@@ -32,7 +41,8 @@ func Load() Config {
 		DBUser:            env("DB_USER", "admin"),
 		DBPassword:        env("DB_PASSWORD", "admin"),
 		DBName:            env("DB_NAME", "aqi"),
-		KeycloakIssuer:    env("KEYCLOAK_ISSUER", "http://localhost:8080/realms/aqi-monitor"),
+		ClerkJWKSURL:      clerkJWKSURL,
+		ClerkIssuer:       clerkIssuer,
 		RedisAddr:         redisAddr,
 		WAQIToken:         env("WAQI_API_TOKEN", ""),
 		WAQIBaseURL:       env("WAQI_BASE_URL", "https://api.waqi.info"),

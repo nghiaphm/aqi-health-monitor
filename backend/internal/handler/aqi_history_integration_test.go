@@ -165,7 +165,7 @@ func TestAQIHistory_HTTP_TimescaleIntegration(t *testing.T) {
 	aqiSvc.SetNowFunc(func() time.Time { return fixedNow })
 	aqiHandler := handler.NewAQIHandler(aqiSvc)
 
-	verifier := authpkg.NewTokenVerifier(issuer, authpkg.NewJWKSClient(issuer))
+	verifier := authpkg.NewTokenVerifier(issuer, authpkg.NewJWKSClient(issuer+"/protocol/openid-connect/certs"))
 	mux := http.NewServeMux()
 	mux.Handle("GET /api/v1/aqi/history", mwpkg.Auth(verifier, http.HandlerFunc(aqiHandler.GetHistory)))
 	srv := httptest.NewServer(mwpkg.CORS("http://localhost:3000", mux))
